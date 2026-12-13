@@ -21,6 +21,7 @@ pub mod document;
 pub mod environment;
 pub mod fill;
 pub mod formats;
+pub mod gaps;
 pub mod gbr;
 pub mod geom;
 pub mod gif;

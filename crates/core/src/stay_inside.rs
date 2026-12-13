@@ -6,6 +6,7 @@
 
 use procraft_engine::document::LayerId;
 use procraft_engine::fill::{self, Flood};
+use procraft_engine::gaps;
 use procraft_engine::geom::Vec2;
 use procraft_engine::selection::Mask;
 
@@ -26,6 +27,16 @@ const LEAST_ACROSS: usize = 8;
 
 /// A pixel a region takes more than this much of counts as inside it (see [`wide_enough`]).
 const HALF: u8 = 127;
+
+/// The gaps in its lines a region doesn't go through, as a share of the picture's longer side
+/// (see [`gap_for`]): 20 pixels of a picture 2000 long. Lines drawn by hand seldom quite meet, and
+/// a pen's line thins to nothing at its ends: without this a shape that looks closed holds no
+/// stroke.
+const GAP_SHARE: f32 = 0.01;
+
+/// The least and the most [`gap_for`] gives, in pixels.
+const GAP_LEAST: u32 = 8;
+const GAP_MOST: u32 = 32;
 
 /// Stay Inside as a session has it.
 #[derive(Default)]
@@ -174,7 +185,9 @@ fn seed_at(at: Vec2, width: u32, height: u32) -> Option<(u32, u32)> {
 /// pixel as much of it (0 none, 255 all), taken on under the lines it stopped at where it was
 /// flooded out of what is see-through, as a fill is. None, the stroke then going where it will,
 /// where `seed` is off the picture or on a line ([`on_a_line`]), where the region is a line's own
-/// pixels or a speck ([`wide_enough`]), and where it is the whole picture.
+/// pixels or a speck ([`wide_enough`]), and where it is the whole picture. It doesn't go through
+/// gaps in the lines up to [`gap_for`] the picture wide: a gap parts down its middle, and a stroke
+/// begun beside a line keeps to the area nearest it (see [`gaps::close`]).
 fn region_at(pixels: &[u8], width: u32, height: u32, seed: (u32, u32)) -> Option<Mask> {
     let flood = Flood::new(width, height, pixels, seed)?;
     if on_a_line(flood.colour) {
@@ -185,6 +198,8 @@ fn region_at(pixels: &[u8], width: u32, height: u32, seed: (u32, u32)) -> Option
     if !wide_enough(&mask, bounds) {
         return None;
     }
+    // what it took through a small gap in the lines is given up
+    gaps::close(&mut mask, seed, gap_for(width, height));
     // no pale rim is left between the paint and a line: it goes behind the line's soft edge, as
     // far as its solid middle
     if flood.colour[3] == 0 {
@@ -193,6 +208,12 @@ fn region_at(pixels: &[u8], width: u32, height: u32, seed: (u32, u32)) -> Option
     // (all of the picture: nothing to keep out of)
     let all = mask.data.iter().all(|&v| v == u8::MAX);
     (!all).then_some(mask)
+}
+
+/// The widest gap in its lines a region of a `width` x `height` picture doesn't go through, in
+/// pixels: [`GAP_SHARE`] of the longer side, between [`GAP_LEAST`] and [`GAP_MOST`].
+fn gap_for(width: u32, height: u32) -> u32 {
+    ((width.max(height) as f32 * GAP_SHARE).round() as u32).clamp(GAP_LEAST, GAP_MOST)
 }
 
 /// Whether a pixel of the reference layer (premultiplied RGBA8) is a line's own: at least
@@ -374,6 +395,68 @@ mod tests {
         assert_eq!(at(&region, 44, 19), 255);
         assert_eq!(at(&region, 45, 32), 0, "the line is the paper's: nothing goes under it");
         assert_eq!(at(&region, 5, 5), 0);
+    }
+
+    /// A picture `side` square, see-through, with a square drawn in black from 60 to `side - 60`,
+    /// its lines 4 wide: each side stops `short` pixels before the corners (as lines drawn by hand
+    /// that don't quite meet), and the top side has a hole `hole` pixels wide in its middle.
+    fn hand_drawn(side: u32, short: u32, hole: u32) -> Vec<u8> {
+        let (a, b) = (60, side - 60);
+        let mid = side / 2;
+        let mut pixels = Vec::with_capacity((side * side * 4) as usize);
+        for y in 0..side {
+            for x in 0..side {
+                let along = |v: u32| (a + short..b - short).contains(&v);
+                let on = |v: u32| (a..a + 4).contains(&v) || (b - 4..b).contains(&v);
+                let top_hole = (a..a + 4).contains(&y) && (mid - hole / 2..mid - hole / 2 + hole).contains(&x);
+                let line = ((on(y) && along(x)) || (on(x) && along(y))) && !top_hole;
+                pixels.extend(if line { BLACK } else { CLEAR });
+            }
+        }
+        pixels
+    }
+
+    #[test]
+    fn the_gap_closed_goes_by_the_picture_s_size() {
+        assert_eq!(gap_for(2000, 1200), 20);
+        assert_eq!(gap_for(1600, 2400), 24);
+        assert_eq!(gap_for(64, 64), GAP_LEAST);
+        assert_eq!(gap_for(8000, 6000), GAP_MOST);
+    }
+
+    #[test]
+    fn a_shape_whose_lines_don_t_quite_meet_keeps_a_stroke_begun_in_it() {
+        let side = 400;
+        // (a picture this size closes gaps of GAP_LEAST: corners 5 short, a hole 6 wide)
+        let pixels = hand_drawn(side, 5, 6);
+        let region = region_at(&pixels, side, side, (200, 200)).unwrap();
+        for (x, y) in [(200, 200), (70, 70), (330, 330), (70, 330), (200, 66)] {
+            assert_eq!(at(&region, x, y), 255, "inside at {x}, {y}");
+        }
+        for (x, y) in [(20, 20), (380, 200), (200, 380), (200, 30), (30, 370), (50, 50)] {
+            assert_eq!(at(&region, x, y), 0, "outside at {x}, {y}");
+        }
+        // begun beside a line, and in a corner
+        for seed in [(65, 200), (66, 66), (334, 300)] {
+            let region = region_at(&pixels, side, side, seed).unwrap();
+            assert_eq!(at(&region, 200, 200), 255, "{seed:?}");
+            assert_eq!(at(&region, 20, 20), 0, "{seed:?}");
+        }
+        // begun outside, it keeps out of the shape
+        let outside = region_at(&pixels, side, side, (20, 20)).unwrap();
+        assert_eq!(at(&outside, 380, 380), 255);
+        assert_eq!(at(&outside, 200, 200), 0);
+        assert_eq!(at(&outside, 70, 330), 0);
+    }
+
+    #[test]
+    fn a_shape_left_wide_open_keeps_no_stroke_in() {
+        let side = 400;
+        let pixels = hand_drawn(side, 0, 60);
+        let region = region_at(&pixels, side, side, (200, 200)).unwrap();
+        // (all but the lines: the opening joins the inside and the outside)
+        assert_eq!(at(&region, 200, 200), 255);
+        assert_eq!(at(&region, 20, 20), 255);
     }
 
     #[test]

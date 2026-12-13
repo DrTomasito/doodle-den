@@ -94,7 +94,9 @@ jobs:
         working-directory: android
         env:
           VERSION: ${{ steps.v.outputs.version }}
-          KID_APP_NAME: ${{ secrets.KID_APP_NAME }}
+          # the name under the icon: the family's own on a branch's build (installed over USB); a
+          # release, which anyone can download, keeps the public name (Doodle Den)
+          KID_APP_NAME: ${{ github.ref_type != 'tag' && secrets.KID_APP_NAME || '' }}
           PROCRAFT_KEYSTORE_PASSWORD: ${{ secrets.PROCRAFT_KEYSTORE_PASSWORD }}
           PROCRAFT_KEY_ALIAS: ${{ secrets.PROCRAFT_KEY_ALIAS }}
           PROCRAFT_KEY_PASSWORD: ${{ secrets.PROCRAFT_KEY_PASSWORD }}

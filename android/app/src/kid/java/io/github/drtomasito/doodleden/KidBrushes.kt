@@ -41,9 +41,11 @@ object KidBrushes {
         KidBrush("airbrush", "Airbrush", KidBrushIcon.AIRBRUSH, listOf(s("Airbrushing", "Soft Airbrush"), s("Airbrushing", "Medium Airbrush"))),
         KidBrush("charcoal", "Charcoal", KidBrushIcon.CHARCOAL, listOf(s("Charcoals", "Vine Charcoal"), s("Charcoals", "Willow Charcoal"), s("Charcoals", "Charcoal Block"))),
         KidBrush("chalk", "Chalk", KidBrushIcon.CHALK, listOf(s("Calligraphy", "Chalk"), s("Sketching", "Soft Pastel"))),
-        KidBrush("oil", "Oil paint", KidBrushIcon.OIL, listOf(s("Painting", "Oil Paint"), s("Painting", "Acrylic"))),
+        // polish: thick, opaque paint ("Oil Paint" mixes wet with what is under it and came out patchy)
+        KidBrush("oil", "Oil paint", KidBrushIcon.OIL, listOf(s("Painting", "Gouache"), s("Painting", "Acrylic"))),
         KidBrush("brushpen", "Brush pen", KidBrushIcon.BRUSH_PEN, listOf(s("Calligraphy", "Brush Pen"), s("Calligraphy", "Script"))),
-        KidBrush("sparkle", "Sparkle", KidBrushIcon.SPARKLE, listOf(s("Vintage", "Disco"), s("Elements", "Crystals"))),
+        // polish: "Disco" darkens each stamp at random (up to 68%) and drew dark rings
+        KidBrush("sparkle", "Sparkle", KidBrushIcon.SPARKLE, listOf(s("Elements", "Crystals"))),
         KidBrush("flowers", "Flowers", KidBrushIcon.FLOWER, listOf(s("Vintage", "Flower Power"))),
     )
 
@@ -63,6 +65,35 @@ object KidBrushes {
 
     /** How wide the eraser starts, as a share of the canvas's longer side (50 px on a 2000-px canvas: about a fingertip). */
     const val ERASER_SHARE = 0.025f
+
+    /**
+     * How wide each brush starts, as a share of the canvas's longer side (the width the size dot
+     * shows, at a full press): on a 2000-px canvas 0.010 is 20 px. Given the first time each brush
+     * is chosen, never again once given or once he has moved the size for it (see [StartSizes]).
+     */
+    val START_SHARES: Map<String, Float> = mapOf(
+        // a bold felt-tip; a light press paints about 60% as wide (its width follows pressure by 0.68)
+        "marker" to 0.012f,
+        "pencil" to 0.004f,
+        "crayon" to 0.012f,
+        "paint" to 0.015f,
+        "pen" to 0.003f,
+        "watercolor" to 0.03f,
+        "spray" to 0.04f,
+        // its drops follow pressure fully (a light press paints a fifth as wide) and jitter: wider to start
+        "splatter" to 0.08f,
+        "airbrush" to 0.04f,
+        "charcoal" to 0.012f,
+        "chalk" to 0.012f,
+        "oil" to 0.015f,
+        // its width is all pressure (a light press paints a fifth to two fifths as wide): a little wider to start
+        "brushpen" to 0.010f,
+        "sparkle" to 0.03f,
+        "flowers" to 0.04f,
+    )
+
+    /** How wide brush [id] starts (see [START_SHARES]), or null for none. */
+    fun startShare(id: String): Float? = START_SHARES[id]
 
     /** What a new drawing starts with. */
     val DEFAULT: KidBrush get() = RAIL.first()

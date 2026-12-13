@@ -30,7 +30,8 @@ fun KidRoot(vm: CanvasViewModel) {
     LaunchedEffect(engine) { engine.applyKidDefaults() }
     Box(Modifier.fillMaxSize()) {
         // M2: ColoringGate makes a new coloring picture's layers before the drawing shows
-        if (engine.onCanvas) ColoringGate(engine.coloring) { KidDrawing(engine) } else KidHome(engine)
+        // polish: FlipGate does the same for a new flip book's frames (so Undo starts greyed)
+        if (engine.onCanvas) FlipGate(engine.flip) { ColoringGate(engine.coloring) { KidDrawing(engine) } } else KidHome(engine)
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }

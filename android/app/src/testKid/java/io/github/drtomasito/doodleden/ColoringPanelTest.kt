@@ -82,7 +82,8 @@ class ColoringPanelTest {
     fun onColorFillAndStayInsideShowAndWork() {
         show(ColoringLayer.COLOR, filling = true, stayInside = true)
         compose.onNodeWithText("Fill").assertIsSelected()
-        compose.onNodeWithText("Stay inside").assertIsSelected()
+        // polish: while filling, only Fill shows as the tool in use
+        compose.onNodeWithText("Stay inside").assertIsNotSelected()
         compose.onNodeWithText("Fill").performClick()
         compose.onNodeWithText("Stay inside").performClick()
         assertEquals(1 to 1, fills to switches)

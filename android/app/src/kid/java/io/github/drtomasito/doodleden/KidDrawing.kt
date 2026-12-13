@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,7 +74,9 @@ internal fun KidDrawing(engine: KidEngine) {
         // (each bar as the canvas view has it: from the screen's corner)
         fun ScreenBox.onScreen() = ScreenBox(this.left - s.left, this.top - s.top, this.right - s.left, this.bottom - s.top)
         val bar = topBar ?: return@let null
-        KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), bottom?.onScreen(), margin, right = coloringBar?.takeIf { trays && engine.coloring.picture != null }?.onScreen()) // M2: right
+        // polish: upright, the coloring strip is part of the bottom box, so no bar on the right
+        val upright = s.bottom - s.top > s.right - s.left
+        KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), bottom?.onScreen(), margin, right = coloringBar?.takeIf { trays && !upright && engine.coloring.picture != null }?.onScreen()) // M2: right
     }
     // fitted again as the room changes: the drawing opened, the trays hidden or shown, the tablet turned
     var fittedWithTrays by remember { mutableStateOf<Boolean?>(null) }
@@ -89,7 +89,9 @@ internal fun KidDrawing(engine: KidEngine) {
         fittedWithTrays = trays
     }
 
-    Box(Modifier.fillMaxSize().background(Kid.Surround).onGloballyPositioned { screen = windowBox(it) }) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Surround).onGloballyPositioned { screen = windowBox(it) }) {
+        // polish: the tablet held upright (taller than wide): the coloring bar becomes a strip along the bottom
+        val upright = maxHeight > maxWidth
         AndroidView(factory = { engine.canvasView(it) }, modifier = Modifier.fillMaxSize())
         KidFlipCanvasGuard(engine.flip) // flip book: a touch on the canvas while it plays stops it
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
@@ -98,13 +100,14 @@ internal fun KidDrawing(engine: KidEngine) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (trays) BrushRail(engine, onMore = { moreBrushes = true }, modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { rail = windowBox(it) })
                 // M2: a coloring picture's layers (nothing on a drawing), kept clear of like the rail
-                if (trays) ColoringBar(engine.coloring, Modifier.align(Alignment.CenterEnd).onGloballyPositioned { coloringBar = windowBox(it) })
+                if (trays && !upright) ColoringBar(engine.coloring, Modifier.align(Alignment.CenterEnd).onGloballyPositioned { coloringBar = windowBox(it) })
             }
             Spacer(Modifier.height(10.dp))
             // what is along the bottom (kept clear of as one): a flip book's strip of frames (shown
             // with the trays hidden too), and the colours
             Column(Modifier.fillMaxWidth().onGloballyPositioned { bottom = windowBox(it) }) {
                 KidFlipStrip(engine.flip) // flip book: its strip of frames (nothing on a drawing)
+                if (trays && upright) ColoringStrip(engine.coloring) // polish: upright, the coloring bar as a strip above the colours
                 if (trays) BottomColors(engine, onMore = { moreColors = true })
             }
         }
@@ -138,8 +141,8 @@ internal fun KidDrawing(engine: KidEngine) {
 /** Where [it] is in the window, in pixels. */
 private fun windowBox(it: LayoutCoordinates): ScreenBox = it.boundsInWindow().let { r -> ScreenBox(r.left, r.top, r.right, r.bottom) }
 
-/** The rail's buttons' height: the five brushes, More and the eraser fit down a tablet lying down. */
-private val RAIL_BUTTON_HEIGHT = 66.dp
+/** The size panel's widest (polish: narrower where the top bar has less room). */
+private val SLIDER_MOST = 420.dp
 
 /** How long the bars stay put before the canvas is fitted to the room they leave. */
 private const val FIT_SETTLE_MS = 60L
@@ -150,35 +153,37 @@ private const val FIT_SETTLE_MS = 60L
  */
 @Composable
 private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
-    // narrow (a tablet held upright): a shorter Save, a shorter slider
+    // narrow (a tablet held upright): a shorter Save
     val wide = maxWidth >= 1000.dp
-    val sliderWidth = (maxWidth - 720.dp).coerceIn(160.dp, 420.dp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        KidPanel {
-            KidToolButton("Home", KidGlyph.HOME, onClick = engine::goHome)
-        }
-        KidPanel {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KidToolButton("Undo", KidGlyph.UNDO, enabled = engine.canUndo, onClick = engine::undo)
-                KidToolButton("Redo", KidGlyph.REDO, enabled = engine.canRedo, onClick = engine::redo)
+        // polish: Home, Undo, Redo and the size share what Save and Hide leave; the slider takes the
+        // room there is (up to 420dp), never pushing Hide off the screen
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KidPanel {
+                KidToolButton("Home", KidGlyph.HOME, onClick = engine::goHome)
+            }
+            KidPanel {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KidToolButton("Undo", KidGlyph.UNDO, enabled = engine.canUndo, onClick = engine::undo)
+                    KidToolButton("Redo", KidGlyph.REDO, enabled = engine.canRedo, onClick = engine::redo)
+                }
+            }
+            if (trays) {
+                KidPanel(Modifier.weight(1f, fill = false).width(SLIDER_MOST)) {
+                    val density = LocalDensity.current
+                    val brushWidth = remember(engine.size, engine.currentBrushId, engine.erasing) { engine.brushWidthOnScreen() }
+                    val dot = with(density) { brushWidth.toDp() }
+                    val fallback = (4f + engine.size * 44f).dp
+                    SizeControl(
+                        value = engine.size,
+                        dotWidth = if (brushWidth > 0f) dot else fallback,
+                        color = if (engine.erasing) Kid.Ink.copy(alpha = 0.25f) else rgbColor(engine.color),
+                        onChange = engine::changeSize,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
-        if (trays) {
-            KidPanel(Modifier.width(sliderWidth)) {
-                val density = LocalDensity.current
-                val brushWidth = remember(engine.size, engine.currentBrushId, engine.erasing) { engine.brushWidthOnScreen() }
-                val dot = with(density) { brushWidth.toDp() }
-                val fallback = (4f + engine.size * 44f).dp
-                SizeControl(
-                    value = engine.size,
-                    dotWidth = if (brushWidth > 0f) dot else fallback,
-                    color = if (engine.erasing) Kid.Ink.copy(alpha = 0.25f) else rgbColor(engine.color),
-                    onChange = engine::changeSize,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        Spacer(Modifier.weight(1f))
         if (trays) {
             KidPanel {
                 KidWideButton(
@@ -209,39 +214,18 @@ internal fun TraysButton(trays: Boolean, onClick: () -> Unit) {
     KidToolButton(if (trays) "Hide" else "Show", if (trays) KidGlyph.EYE_HIDDEN else KidGlyph.EYE, onClick = onClick)
 }
 
-/** The brushes, then More (the special brushes), then the eraser, top to bottom. */
+/** The brushes, then More (the special brushes), then the eraser, top to bottom (polish: fitted to the height, KidRail.kt). */
 @Composable
 private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier) {
     val paint = rgbColor(engine.color)
     val current = engine.currentBrushId
-    KidPanel(modifier) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((brush, info) in engine.railBrushes) {
-                KidToolButton(
-                    brush.label,
-                    brush.icon.glyph(),
-                    paint = paint,
-                    selected = current == brush.id,
-                    enabled = info != null,
-                    width = 88.dp,
-                    height = RAIL_BUTTON_HEIGHT,
-                ) { engine.chooseBrush(brush) }
-            }
-            // More shows the tray's brush last painted with, filled while it paints
-            val special = KidBrushes.byId(engine.paintBrushId)?.takeIf { KidBrushes.inTray(it.id) }
-            KidToolButton(
-                special?.label ?: "More",
-                special?.icon?.glyph() ?: KidGlyph.MORE_BRUSHES,
-                paint = paint,
-                selected = special != null && current == special.id,
-                width = 88.dp,
-                height = RAIL_BUTTON_HEIGHT,
-                onClick = onMore,
-            )
-            Box(Modifier.width(88.dp).height(2.dp).background(Kid.Line))
-            KidToolButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, width = 88.dp, height = RAIL_BUTTON_HEIGHT, onClick = engine::erase)
-        }
+    val brushes = engine.railBrushes.map { (brush, info) ->
+        RailButton(brush.label, brush.icon.glyph(), paint, selected = current == brush.id, enabled = info != null) { engine.chooseBrush(brush) }
     }
+    // More keeps its own name and picture (polish), filled while one of the tray's brushes paints
+    val trayPainting = current != null && KidBrushes.inTray(current)
+    val more = RailButton("More", KidGlyph.MORE_BRUSHES, paint, selected = trayPainting, onClick = onMore)
+    KidRail(brushes + more, RailButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, onClick = engine::erase), modifier)
 }
 
 /** The colours along the bottom: one row on a wide screen, two on a narrow one. */

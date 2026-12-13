@@ -2,6 +2,7 @@ package io.github.drtomasito.doodleden
 
 import android.content.Context
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
+import androidx.compose.ui.geometry.Offset
 import io.github.artcraftandroid.procraft.core.GesturePurpose
 
 /**
@@ -34,8 +35,22 @@ object KidDefaults {
         Triple(GesturePurpose.COPY_PASTE, "THREE_SWIPE", false),
     )
 
+    /**
+     * Polish round 1: the pen's pressure as the brushes take it, lifted for a light press (a
+     * child presses lightly; watercolour came out pale and splatter faint): a quarter press
+     * paints as a half press would. Full press stays full. Points (pressure in, pressure out).
+     */
+    internal val PRESSURE_CURVE: List<Pair<Float, Float>> = listOf(0f to 0f, 0.25f to 0.5f, 1f to 1f)
+
+    /** Raised when [PRESSURE_CURVE] changes, so an installed app takes the new curve. */
+    private const val PRESSURE_APPLIED = "pressure_v1"
+
     fun applyOnce(context: Context, vm: CanvasViewModel) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(PRESSURE_APPLIED, false)) {
+            vm.changeInput(curve = PRESSURE_CURVE.map { (x, y) -> Offset(x, y) })
+            prefs.edit().putBoolean(PRESSURE_APPLIED, true).apply()
+        }
         if (prefs.getBoolean(APPLIED, false)) return
         for ((purpose, key, on) in SWITCHES) vm.gestures.set(purpose, key, on)
         prefs.edit().putBoolean(APPLIED, true).apply()

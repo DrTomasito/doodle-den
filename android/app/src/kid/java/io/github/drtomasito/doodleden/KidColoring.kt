@@ -161,18 +161,39 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     var stayInsideSwitch by mutableStateOf(true)
         private set
 
+    /** Stay inside tapped; while filling it leaves Fill and stays on (polish: see [ColoringRules.tapStayInside]). */
     fun toggleStayInside() {
-        stayInsideSwitch = !stayInsideSwitch
+        val wasFilling = filling
+        val next = ColoringRules.tapStayInside(wasFilling, stayInsideSwitch)
+        stayInsideSwitch = next.stayInside
+        if (wasFilling && !next.filling) backToBrush()
     }
 
     /** Fill is the tool: each tap on the canvas fills. */
     val filling: Boolean get() = vm.dropBand == DropBand.FILLING
 
-    /** Fill chosen: each tap fills its area, up to the Outline's lines, in the current colour, until a brush or the eraser is chosen. */
+    /** The brush button in use as Fill was chosen: painting goes back to it as Fill is left (polish). */
+    private var brushBeforeFill: String? = null
+
+    /**
+     * Fill chosen: each tap fills its area, up to the Outline's lines, in the current colour, until
+     * a brush, the eraser, Stay inside or Fill again is tapped (polish: Fill again goes back to the brush).
+     */
     fun fill() {
         if (!ColoringRules.fillOffered(picture?.current)) return
+        if (!ColoringRules.tapFill(filling, stayInsideSwitch).filling) return backToBrush()
+        brushBeforeFill = engine.currentBrushId
         if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
         vm.continueFilling()
+    }
+
+    /** Fill left, painting with the brush in use before it (else the layer's own brush). */
+    private fun backToBrush() {
+        val which = picture?.current
+        val id = brushBeforeFill ?: which?.let { toolOf(it).brushId }
+        brushBeforeFill = null
+        val brush = KidBrushes.byId(id)
+        if (brush != null) engine.chooseBrush(brush) else leaveFill()
     }
 
     /** Fill left (a brush or the eraser chosen). */
@@ -224,24 +245,76 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
      */
     fun undo() {
         if (picture == null) return vm.undo()
-        repeat(ColoringRules.MOST_STEPS_A_TAP) {
-            if (!vm.canUndo) return
-            val step = stepOf { vm.undo() }
-            if (ColoringRules.isSetup(step)) {
-                vm.redo()
-                return
-            }
-            if (!ColoringRules.isLayerSwitch(step)) return
+        try {
+            undoSteps(ColoringRules.MOST_STEPS_A_TAP)
+        } finally {
+            ownNotice = vm.notice?.id // polish
         }
+    }
+
+    /** Up to [most] steps undone, until one that isn't a layer button's (a stroke). */
+    private fun undoSteps(most: Int) {
+        repeat(most) {
+            if (!vm.canUndo) return
+            if (!undoGoesOn(stepOf { vm.undo() })) return
+        }
+    }
+
+    /** After [step] was undone: whether Undo goes on (a layer button's step); a step of making the picture is put back at once. */
+    private fun undoGoesOn(step: String?): Boolean {
+        if (ColoringRules.isSetup(step)) {
+            vm.redo()
+            return false
+        }
+        return ColoringRules.isLayerSwitch(step)
     }
 
     /** Redo: the layer buttons' steps come back with the stroke after them. */
     fun redo() {
         if (picture == null) return vm.redo()
-        repeat(ColoringRules.MOST_STEPS_A_TAP) {
+        try {
+            redoSteps(ColoringRules.MOST_STEPS_A_TAP)
+        } finally {
+            ownNotice = vm.notice?.id // polish
+        }
+    }
+
+    /** Up to [most] steps redone, until one that isn't a layer button's (a stroke). */
+    private fun redoSteps(most: Int) {
+        repeat(most) {
             if (!vm.canRedo) return
-            val step = stepOf { vm.redo() }
-            if (!ColoringRules.isLayerSwitch(step)) return
+            if (!ColoringRules.isLayerSwitch(stepOf { vm.redo() })) return
+        }
+    }
+
+    // polish: an undo or redo made by ProCraft's own gestures (two fingers tapped) grouped as the
+    // Undo and Redo buttons group theirs
+
+    /** The notice of the last undo or redo made here; a newer one came from elsewhere. */
+    private var ownNotice: Long? = null
+
+    /** The engine's newest notice (an undo or redo says its step there). */
+    internal val noticeId: Long? get() = vm.notice?.id
+
+    /**
+     * A new notice seen: if it tells of an undo or redo made elsewhere (two fingers tapped) in a
+     * coloring picture, that one is finished as the buttons would: a layer button's step undone
+     * goes on to the stroke before it, one redone goes on to the stroke after it, and a step of
+     * making the picture undone is put back.
+     */
+    internal fun noticeSeen() {
+        val n = vm.notice ?: return
+        if (picture == null || n.id == ownNotice) return
+        ownNotice = n.id
+        val step = ColoringRules.stepName(n.text) ?: return
+        try {
+            if (n.text.trim().startsWith("Undo")) {
+                if (undoGoesOn(step)) undoSteps(ColoringRules.MOST_STEPS_A_TAP - 1)
+            } else if (ColoringRules.isLayerSwitch(step)) {
+                redoSteps(ColoringRules.MOST_STEPS_A_TAP - 1)
+            }
+        } finally {
+            ownNotice = vm.notice?.id
         }
     }
 

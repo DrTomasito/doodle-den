@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -71,7 +70,7 @@ internal fun KidHome(engine: KidEngine) {
     var grownUps by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { engine.refreshGallery() }
     val actions = listOf(
-        HomeAction("New drawing", KidGlyph.NEW, Kid.Accent) {
+        HomeAction("New drawing", KidGlyph.DRAWING, Kid.Accent) {
             // a canvas the size of the screen, lying down
             val w = maxOf(root.width, root.height).coerceAtLeast(1)
             val h = minOf(root.width, root.height).coerceAtLeast(1)
@@ -82,22 +81,17 @@ internal fun KidHome(engine: KidEngine) {
             engine.coloring.newColoringPicture(maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1))
         },
         // flip book: a new drawing the same size, with Animation Assist on
-        HomeAction("New flip book", KidGlyph.NEW, FlipFill) {
+        HomeAction("New flip book", KidGlyph.FLIP_BOOK, FlipFill) {
             engine.flip.startNew { engine.newDrawing(maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1)) }
         },
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
         engine.windowSize(constraints.maxWidth, constraints.maxHeight)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 32.dp, vertical = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HomeTitle(engine.appLabel) { grownUps = true }
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    for (a in actions) {
-                        KidWideButton(a.label, a.glyph, a.fill, Color.White, height = 80.dp, paint = Color.White.copy(alpha = 0.25f), onClick = a.onClick)
-                    }
-                }
-            }
+            // polish: the title on its own line, the big buttons below it in as many rows as fit (HomeActions.kt)
+            HomeTitle(engine.appLabel) { grownUps = true }
+            Spacer(Modifier.height(16.dp))
+            HomeActions(actions)
             Spacer(Modifier.height(24.dp))
             val drawings = engine.drawings
             if (drawings.isEmpty()) {

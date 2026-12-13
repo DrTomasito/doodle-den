@@ -258,7 +258,8 @@ private val CardHeight = 60.dp
 @Composable
 private fun FrameCard(number: Int, picture: ImageBitmap?, ringed: Boolean, current: Boolean, hold: Int, aspect: Float, onTap: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
-    val width = CardHeight * aspect
+    // polish: at least a 56dp touch target however tall the canvas is
+    val width = (CardHeight * aspect).coerceAtLeast(48.dp)
     Box(
         Modifier.size(width + 8.dp, CardHeight + 8.dp).clip(shape)
             .background(if (ringed) Kid.Accent else Color.Transparent)

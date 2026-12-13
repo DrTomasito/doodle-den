@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -143,9 +141,6 @@ internal fun KidDrawing(engine: KidEngine) {
 /** Where [it] is in the window, in pixels. */
 private fun windowBox(it: LayoutCoordinates): ScreenBox = it.boundsInWindow().let { r -> ScreenBox(r.left, r.top, r.right, r.bottom) }
 
-/** The rail's buttons' height: the five brushes, More and the eraser fit down a tablet lying down. */
-private val RAIL_BUTTON_HEIGHT = 66.dp
-
 /** The size panel's widest (polish: narrower where the top bar has less room). */
 private val SLIDER_MOST = 420.dp
 
@@ -219,40 +214,18 @@ internal fun TraysButton(trays: Boolean, onClick: () -> Unit) {
     KidToolButton(if (trays) "Hide" else "Show", if (trays) KidGlyph.EYE_HIDDEN else KidGlyph.EYE, onClick = onClick)
 }
 
-/** The brushes, then More (the special brushes), then the eraser, top to bottom. */
+/** The brushes, then More (the special brushes), then the eraser, top to bottom (polish: fitted to the height, KidRail.kt). */
 @Composable
 private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier) {
     val paint = rgbColor(engine.color)
     val current = engine.currentBrushId
-    KidPanel(modifier) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((brush, info) in engine.railBrushes) {
-                KidToolButton(
-                    brush.label,
-                    brush.icon.glyph(),
-                    paint = paint,
-                    selected = current == brush.id,
-                    enabled = info != null,
-                    width = 88.dp,
-                    height = RAIL_BUTTON_HEIGHT,
-                ) { engine.chooseBrush(brush) }
-            }
-            // More shows the picture of the tray's brush last painted with, filled while it paints;
-            // its name stays "More" (polish: the button is how he finds the tray)
-            val special = KidBrushes.byId(engine.paintBrushId)?.takeIf { KidBrushes.inTray(it.id) }
-            KidToolButton(
-                "More",
-                special?.icon?.glyph() ?: KidGlyph.MORE_BRUSHES,
-                paint = paint,
-                selected = special != null && current == special.id,
-                width = 88.dp,
-                height = RAIL_BUTTON_HEIGHT,
-                onClick = onMore,
-            )
-            Box(Modifier.width(88.dp).height(2.dp).background(Kid.Line))
-            KidToolButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, width = 88.dp, height = RAIL_BUTTON_HEIGHT, onClick = engine::erase)
-        }
+    val brushes = engine.railBrushes.map { (brush, info) ->
+        RailButton(brush.label, brush.icon.glyph(), paint, selected = current == brush.id, enabled = info != null) { engine.chooseBrush(brush) }
     }
+    // More keeps its own name and picture (polish), filled while one of the tray's brushes paints
+    val trayPainting = current != null && KidBrushes.inTray(current)
+    val more = RailButton("More", KidGlyph.MORE_BRUSHES, paint, selected = trayPainting, onClick = onMore)
+    KidRail(brushes + more, RailButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, onClick = engine::erase), modifier)
 }
 
 /** The colours along the bottom: one row on a wide screen, two on a narrow one. */

@@ -1,0 +1,289 @@
+package io.github.drtomasito.doodleden
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.artcraftandroid.procraft.AppLog
+import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
+import io.github.artcraftandroid.procraft.canvas.CanvasViewModel.DropBand
+import io.github.artcraftandroid.procraft.core.LayerInfo
+import io.github.artcraftandroid.procraft.core.LayerType
+import io.github.artcraftandroid.procraft.core.PluginControl
+import io.github.artcraftandroid.procraft.core.PluginInfo
+import io.github.artcraftandroid.procraft.core.PluginSlider
+import io.github.artcraftandroid.procraft.core.ToolKind
+
+/**
+ * Milestone 2, smart coloring, on the engine: making a coloring picture, its three layer buttons,
+ * Fill, Stay inside, and Undo that takes a layer switch back with the stroke before it. KidEngine
+ * holds one ([KidEngine.coloring]); the rules themselves are in [ColoringRules].
+ *
+ * How a coloring picture starts with nothing to undo: its layers are made on the new drawing's
+ * session before the drawing screen shows ([ColoringGate] waits for [finishSetup]). The engine
+ * records undo steps on the drawing's canvas, which is only made once the canvas view is on the
+ * screen, so changes made before then are part of the drawing as it starts. (Reopening wouldn't
+ * do: the undo history is saved with the drawing.) Should steps of making it ever reach the
+ * history all the same, Undo puts back any it takes ([ColoringRules.isSetup]).
+ */
+class KidColoring internal constructor(private val vm: CanvasViewModel, private val engine: KidEngine, context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** The open drawing as a coloring picture, or null for an ordinary drawing (follows the layers as they change). */
+    val picture: ColoringPicture? get() = ColoringRules.detect(vm.layers.map(::facts))
+
+    private fun facts(l: LayerInfo) = LayerFacts(
+        id = l.id,
+        name = l.name,
+        visible = l.visible,
+        locked = l.locked,
+        current = l.current,
+        reference = l.reference,
+        plain = l.kind == LayerType.PAINT && l.parent == null,
+    )
+
+    // ---- making one ----
+
+    /** A new coloring picture asked for: its layers are made once its session is there, before it shows. */
+    var setupPending by mutableStateOf(false)
+        private set
+
+    /** A new coloring picture [width] × [height] pixels: Background, Color and Outline, opened on Outline. */
+    fun newColoringPicture(width: Int, height: Int) {
+        if (vm.opening || vm.session != null) return
+        engine.newDrawing(width, height)
+        setupPending = vm.opening
+    }
+
+    /**
+     * The new drawing's one layer becomes Background, with Color and Outline made above it;
+     * Outline is the reference layer, and current. Called before the drawing screen shows (its
+     * canvas not made yet), so none of it is an undo step.
+     */
+    fun finishSetup() {
+        if (!setupPending) return
+        setupPending = false
+        val s = vm.session ?: return
+        try {
+            val start = s.layers()
+            if (start.size != 1) {
+                AppLog.i(TAG, "a new coloring picture had ${start.size} layers: left as it is")
+                return
+            }
+            val ids = ArrayList<ULong>()
+            ids += start.first().id
+            s.selectLayer(ids[0])
+            repeat(2) {
+                val id = s.addLayer()
+                if (id == 0uL) error("no room for another layer")
+                ids += id
+            }
+            for ((i, which) in ColoringRules.MADE_BOTTOM_UP.withIndex()) s.renameLayer(ids[i], which.label)
+            s.setLayerReference(ids[2], true)
+            // (the last added, Outline, is current: it opens on it)
+        } catch (e: Exception) {
+            AppLog.e(TAG, "making a coloring picture failed", e)
+            vm.message = "Oops, the coloring picture didn't work. Try again."
+        } finally {
+            vm.refresh()
+        }
+        if (vm.canUndo) AppLog.i(TAG, "making the coloring picture left undo steps (Undo puts them back)")
+    }
+
+    // ---- the drawing screen ----
+
+    /** A coloring picture just opened: gap closing for the fill, and the current layer's brush and colour. */
+    fun opened() {
+        val p = picture ?: return
+        ensureGapClosing()
+        p.current?.let(::useTool)
+    }
+
+    /** The drawing is being left: Stay inside off. */
+    fun closed() {
+        runCatching { vm.session?.setStayInside(false) }
+    }
+
+    /** What each layer paints with, kept while the app runs (not saved). */
+    private val tools = HashMap<ColoringLayer, LayerTool>()
+
+    private fun toolOf(which: ColoringLayer) = tools[which] ?: ColoringRules.defaultTool(which)
+
+    /** [which]'s brush and colour, as he left them, chosen. */
+    private fun useTool(which: ColoringLayer) {
+        val t = toolOf(which)
+        KidBrushes.ALL.firstOrNull { it.id == t.brushId }?.let(engine::chooseBrush)
+        engine.chooseColor(t.color)
+    }
+
+    /** The brush and colour in use kept as [which]'s (the brush only if a brush button is chosen). */
+    private fun rememberTool(which: ColoringLayer) {
+        tools[which] = LayerTool(engine.currentBrushId ?: toolOf(which).brushId, engine.color)
+    }
+
+    /** A layer button: that layer chosen, the Outline locked or unlocked, the layer's own brush and colour taken up. */
+    fun pick(which: ColoringLayer) {
+        val p = picture ?: return
+        val from = p.current
+        val plan = ColoringRules.plan(which)
+        if (from != which) {
+            from?.let(::rememberTool)
+            leaveFill()
+        }
+        if (plan.lockOutline) setOutlineLocked(p, true)
+        if (from != which) vm.selectLayer(p.layer(plan.select).id)
+        if (!plan.lockOutline) setOutlineLocked(p, false)
+        if (from != which) useTool(which)
+    }
+
+    private fun setOutlineLocked(p: ColoringPicture, on: Boolean) {
+        val l = vm.layers.firstOrNull { it.id == p.outline.id } ?: return
+        if (l.locked != on) vm.toggleLocked(l)
+    }
+
+    /** A layer's eye: it hides, or shows again. */
+    fun toggleEye(which: ColoringLayer) {
+        val id = picture?.layer(which)?.id ?: return
+        vm.layers.firstOrNull { it.id == id }?.let(vm::toggleVisible)
+    }
+
+    /** The Stay inside switch (on at first; kept while the app runs). */
+    var stayInsideSwitch by mutableStateOf(true)
+        private set
+
+    fun toggleStayInside() {
+        stayInsideSwitch = !stayInsideSwitch
+    }
+
+    /** Fill is the tool: each tap on the canvas fills. */
+    val filling: Boolean get() = vm.dropBand == DropBand.FILLING
+
+    /** Fill chosen: each tap fills its area, up to the Outline's lines, in the current colour, until a brush or the eraser is chosen. */
+    fun fill() {
+        if (!ColoringRules.fillOffered(picture?.current)) return
+        if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
+        vm.continueFilling()
+    }
+
+    /** Fill left (a brush or the eraser chosen). */
+    fun leaveFill() {
+        if (filling) vm.endFilling()
+    }
+
+    /** The paint colour, sRGB 0xRRGGBB. */
+    val paintColor: Int get() = engine.color
+
+    /** What the engine should be doing now: Stay inside on or off, and whether Fill is left on a layer it isn't for. */
+    internal data class Wanted(val stayInside: Boolean, val endFill: Boolean)
+
+    internal fun wanted(): Wanted {
+        val p = picture ?: return Wanted(stayInside = false, endFill = false)
+        val tool = when {
+            filling -> ColoringTool.FILL
+            vm.tool == ToolKind.ERASE -> ColoringTool.ERASER
+            else -> ColoringTool.BRUSH
+        }
+        return Wanted(
+            stayInside = ColoringRules.stayInside(p.current, stayInsideSwitch, tool),
+            endFill = filling && !ColoringRules.fillOffered(p.current),
+        )
+    }
+
+    internal fun follow(w: Wanted) {
+        if (w.endFill) vm.endFilling()
+        runCatching { vm.session?.setStayInside(w.stayInside) }.onFailure { AppLog.e(TAG, "Stay inside couldn't be set", it) }
+    }
+
+    // ---- a stroke stopped by a hidden or locked layer ----
+
+    /** Why the current layer turned a stroke or a fill away, in a coloring picture (ProCraft's own dialog doesn't show here). */
+    val blocked: CanvasViewModel.Blocked? get() = if (picture != null) vm.blocked?.first else null
+
+    /** The name of the layer that turned it away. */
+    val blockedLayer: String get() = vm.blocked?.second?.name.orEmpty()
+
+    /** [fix]: the layer shown or unlocked; else left as it is. */
+    fun answerBlocked(fix: Boolean) = vm.answerBlocked(fix, openLayers = false)
+
+    // ---- undo and redo ----
+
+    /**
+     * Undo. In a coloring picture the layer buttons' own steps (a layer chosen, the Outline locked or
+     * unlocked) go back with the stroke before them, so each tap takes back one thing he drew;
+     * a step of making the picture is never taken back.
+     */
+    fun undo() {
+        if (picture == null) return vm.undo()
+        repeat(ColoringRules.MOST_STEPS_A_TAP) {
+            if (!vm.canUndo) return
+            val step = stepOf { vm.undo() }
+            if (ColoringRules.isSetup(step)) {
+                vm.redo()
+                return
+            }
+            if (!ColoringRules.isLayerSwitch(step)) return
+        }
+    }
+
+    /** Redo: the layer buttons' steps come back with the stroke after them. */
+    fun redo() {
+        if (picture == null) return vm.redo()
+        repeat(ColoringRules.MOST_STEPS_A_TAP) {
+            if (!vm.canRedo) return
+            val step = stepOf { vm.redo() }
+            if (!ColoringRules.isLayerSwitch(step)) return
+        }
+    }
+
+    /** The name of the step [act] undid or redid, as its notice says; null if it said none (nothing done, or done later). */
+    private inline fun stepOf(act: () -> Unit): String? {
+        val before = vm.notice?.id
+        act()
+        val n = vm.notice ?: return null
+        return if (n.id != before) ColoringRules.stepName(n.text) else null
+    }
+
+    // ---- gap closing ----
+
+    /**
+     * The fill keeps out of small gaps in the lines: the bundled Colour tools plugin's ColorDrop
+     * gap closing, on at [GAP_PX], set once (as its card in ProCraft's settings would set it; no
+     * question is asked). Kept by the app from then on.
+     */
+    private fun ensureGapClosing() {
+        if (prefs.getBoolean(GAP_SET, false)) return
+        try {
+            val plugin = colourTools()
+            if (plugin == null) {
+                AppLog.i(TAG, "gap closing: the Colour tools plugin isn't here")
+                return
+            }
+            if (!plugin.on) vm.setPluginOn(plugin, true)
+            vm.setPluginSwitch("$COLOUR_TOOLS.colordrop", true)
+            vm.setPluginSwitch("$COLOUR_TOOLS.gap_closing", true)
+            val slider = colourTools()?.let(::gapSlider)
+            if (slider != null) vm.setPluginSlider(slider, GAP_PX) else vm.plugins.setSlider(GAP_KEY, GAP_PX)
+            val after = colourTools()
+            AppLog.i(TAG, "gap closing: plugin on ${after?.on}, problem ${after?.problem}, slider found ${slider != null}")
+            prefs.edit().putBoolean(GAP_SET, true).apply()
+        } catch (e: Exception) {
+            AppLog.e(TAG, "gap closing couldn't be switched on", e)
+        }
+    }
+
+    private fun colourTools(): PluginInfo? = vm.pluginList.firstOrNull { it.id == COLOUR_TOOLS }
+
+    private fun gapSlider(p: PluginInfo): PluginSlider? {
+        val controls = p.controls + p.top + p.features.flatMap { it.controls }
+        return controls.firstNotNullOfOrNull { (it as? PluginControl.Slider)?.control?.takeIf { s -> s.key == GAP_KEY } }
+    }
+
+    companion object {
+        private const val TAG = "kid-coloring"
+        private const val PREFS = "kid"
+        private const val GAP_SET = "coloring_gap_v1"
+        private const val COLOUR_TOOLS = "io.github.artcraftandroid.colour-tools"
+        private const val GAP_KEY = "fill_gap"
+        private const val GAP_PX = 6f
+    }
+}

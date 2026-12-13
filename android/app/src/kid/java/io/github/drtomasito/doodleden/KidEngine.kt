@@ -35,6 +35,9 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val scope get() = vm.viewModelScope
 
+    /** M2: smart coloring (coloring pictures, their layer buttons, Fill, Stay inside). */
+    val coloring = KidColoring(vm, this, app)
+
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
 
@@ -107,13 +110,16 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val canUndo: Boolean get() = vm.canUndo
     val canRedo: Boolean get() = vm.canRedo
 
-    fun undo() = vm.undo()
+    fun undo() = coloring.undo() // M2: in a coloring picture a layer switch goes back with its stroke
 
-    fun redo() = vm.redo()
+    fun redo() = coloring.redo() // M2
 
     val erasing: Boolean get() = vm.tool == ToolKind.ERASE
 
-    fun erase() = vm.select(ToolKind.ERASE)
+    fun erase() {
+        coloring.leaveFill() // M2
+        vm.select(ToolKind.ERASE)
+    }
 
     /** The brush size, 0..1 of the brush's own range. */
     val size: Float get() = vm.size.coerceIn(0f, 1f)
@@ -144,6 +150,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val currentBrushId: String?
         get() {
             if (vm.tool != ToolKind.PAINT) return null
+            if (coloring.filling) return null // M2: Fill is the tool
             val now = vm.currentBrush ?: return null
             return brushes.firstOrNull { (_, b) -> b != null && b.set == now.set && b.index == now.index }?.first?.id
         }
@@ -151,6 +158,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     /** Paints with [brush]'s library brush. */
     fun chooseBrush(brush: KidBrush) {
         val info = brushes.firstOrNull { it.first.id == brush.id }?.second
+        coloring.leaveFill() // M2
         if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
         if (info != null) vm.chooseBrush(info)
     }

@@ -164,7 +164,16 @@ private const val GROWN_UPS_HOLD_MS = 2000L
 @Composable
 private fun DrawingCard(a: Artwork, version: Int, open: () -> Unit, more: () -> Unit) {
     val picture by produceState<ImageBitmap?>(null, a.dir.path, a.modified, version) {
-        value = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(a.thumbnail.path)?.asImageBitmap() }.getOrNull() }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                BitmapFactory.decodeFile(a.thumbnail.path)?.let { b ->
+                    // kept turned as the drawing shows (as the full app's gallery has it); one that
+                    // isn't (lying the other way from how the drawing shows) turned here
+                    val turns = thumbnailTurns(b.width, b.height, a.ratio, a.turns)
+                    if (turns == 0) b else android.graphics.Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(90f * turns) }, true)
+                }?.asImageBitmap()
+            }.getOrNull()
+        }
     }
     val tap by rememberUpdatedState(open)
     val hold by rememberUpdatedState(more)
@@ -183,6 +192,19 @@ private fun DrawingCard(a: Artwork, version: Int, open: () -> Unit, more: () -> 
             KidIcon(KidGlyph.DOTS, Kid.Ink, Modifier.size(32.dp))
         }
     }
+}
+
+/**
+ * The quarter turns clockwise a drawing's thumbnail ([width] × [height]) is turned by to show as
+ * the drawing does ([ratio], width over height, turned [turns] quarter turns): none when it lies
+ * as the drawing shows (the thumbnail is kept turned so), else [turns]. A square one stays.
+ */
+internal fun thumbnailTurns(width: Int, height: Int, ratio: Float, turns: Int): Int {
+    if (width <= 0 || height <= 0 || width == height || ratio == 1f) return 0
+    val q = ((turns % 4) + 4) % 4
+    if (q % 2 == 0) return 0
+    val lying = width > height
+    return if (lying == (ratio > 1f)) 0 else q
 }
 
 /** What can be done with a drawing: copy it, or delete it (asked first). */

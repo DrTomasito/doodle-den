@@ -42,6 +42,7 @@ internal fun KidDrawing(engine: KidEngine) {
     }
     Box(Modifier.fillMaxSize().background(Kid.Surround)) {
         AndroidView(factory = { engine.canvasView(it) }, modifier = Modifier.fillMaxSize())
+        KidFlipCanvasGuard(engine.flip) // flip book: a touch on the canvas while it plays stops it
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
             TopBar(engine)
             Spacer(Modifier.height(10.dp))
@@ -49,6 +50,7 @@ internal fun KidDrawing(engine: KidEngine) {
                 BrushRail(engine, Modifier.align(Alignment.CenterStart))
             }
             Spacer(Modifier.height(10.dp))
+            KidFlipStrip(engine.flip) // flip book: its strip of frames (nothing on a drawing)
             BottomColors(engine) { moreColors = true }
         }
     }
@@ -61,6 +63,7 @@ internal fun KidDrawing(engine: KidEngine) {
             onClose = { moreColors = false },
         )
     }
+    KidFlipSheets(engine) // flip book: its panels, and Saving… while its movie is made
 }
 
 /** Home, Undo and Redo on the left; the brush size in the middle; Save to Photos on the right. */
@@ -106,7 +109,7 @@ private fun TopBar(engine: KidEngine) = BoxWithConstraints(Modifier.fillMaxWidth
                 enabled = !engine.savingPhoto,
                 height = 76.dp,
                 paint = rgbColor(engine.color),
-                onClick = engine::saveToPhotos,
+                onClick = { if (engine.flip.isFlipBook) engine.flip.askSave() else engine.saveToPhotos() }, // flip book: a picture or a movie
             )
         }
     }

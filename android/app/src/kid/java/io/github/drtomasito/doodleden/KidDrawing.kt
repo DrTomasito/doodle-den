@@ -69,13 +69,13 @@ internal fun KidDrawing(engine: KidEngine) {
     var screen by remember { mutableStateOf<ScreenBox?>(null) }
     var topBar by remember { mutableStateOf<ScreenBox?>(null) }
     var rail by remember { mutableStateOf<ScreenBox?>(null) }
-    var tray by remember { mutableStateOf<ScreenBox?>(null) }
+    var bottom by remember { mutableStateOf<ScreenBox?>(null) }
     val margin = with(LocalDensity.current) { 8.dp.toPx() }
     val insets = screen?.let { s ->
         // (each bar as the canvas view has it: from the screen's corner)
         fun ScreenBox.onScreen() = ScreenBox(left - s.left, top - s.top, right - s.left, bottom - s.top)
         val bar = topBar ?: return@let null
-        KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), tray?.takeIf { trays }?.onScreen(), margin)
+        KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), bottom?.onScreen(), margin)
     }
     // fitted again as the room changes: the drawing opened, the trays hidden or shown, the tablet turned
     var fittedWithTrays by remember { mutableStateOf<Boolean?>(null) }
@@ -90,6 +90,7 @@ internal fun KidDrawing(engine: KidEngine) {
 
     Box(Modifier.fillMaxSize().background(Kid.Surround).onGloballyPositioned { screen = windowBox(it) }) {
         AndroidView(factory = { engine.canvasView(it) }, modifier = Modifier.fillMaxSize())
+        KidFlipCanvasGuard(engine.flip) // flip book: a touch on the canvas while it plays stops it
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
             TopBar(engine, trays, onTrays = { trays = !trays }, modifier = Modifier.onGloballyPositioned { topBar = windowBox(it) })
             Spacer(Modifier.height(10.dp))
@@ -97,7 +98,12 @@ internal fun KidDrawing(engine: KidEngine) {
                 if (trays) BrushRail(engine, onMore = { moreBrushes = true }, modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { rail = windowBox(it) })
             }
             Spacer(Modifier.height(10.dp))
-            if (trays) BottomColors(engine, onMore = { moreColors = true }) { tray = windowBox(it) }
+            // what is along the bottom (kept clear of as one): a flip book's strip of frames (shown
+            // with the trays hidden too), and the colours
+            Column(Modifier.fillMaxWidth().onGloballyPositioned { bottom = windowBox(it) }) {
+                KidFlipStrip(engine.flip) // flip book: its strip of frames (nothing on a drawing)
+                if (trays) BottomColors(engine, onMore = { moreColors = true })
+            }
         }
     }
     if (moreColors) {
@@ -123,6 +129,7 @@ internal fun KidDrawing(engine: KidEngine) {
             onClose = { moreBrushes = false },
         )
     }
+    KidFlipSheets(engine) // flip book: its panels, and Saving… while its movie is made
 }
 
 /** Where [it] is in the window, in pixels. */
@@ -183,7 +190,7 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
                     enabled = !engine.savingPhoto,
                     height = 76.dp,
                     paint = rgbColor(engine.color),
-                    onClick = engine::saveToPhotos,
+                    onClick = { if (engine.flip.isFlipBook) engine.flip.askSave() else engine.saveToPhotos() }, // flip book: a picture or a movie
                 )
             }
         }
@@ -236,13 +243,13 @@ private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier)
 
 /** The colours along the bottom: one row on a wide screen, two on a narrow one. */
 @Composable
-private fun BottomColors(engine: KidEngine, onMore: () -> Unit, placed: (LayoutCoordinates) -> Unit) {
+private fun BottomColors(engine: KidEngine, onMore: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         val oneRow = colorsOnOneRow(maxWidth)
         // one row: the swatches share what the recent colours and More leave; two: the whole width
         val forSwatches = if (oneRow) maxWidth - 520.dp else maxWidth - 40.dp
         val swatch = swatchSize(forSwatches, KidPalette.size)
-        KidPanel(Modifier.onGloballyPositioned(placed)) {
+        KidPanel {
             ColorBar(
                 palette = KidPalette,
                 recent = engine.recentColors,

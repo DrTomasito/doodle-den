@@ -36,6 +36,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val scope get() = vm.viewModelScope
 
+    val flip = KidFlipEngine(vm, app) // flip book: its frames, playing and movies (KidFlipEngine.kt)
+
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
 
@@ -155,6 +157,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     /** [a] deleted (its copy in Photos stays there, for the family's backup). */
     fun delete(a: Artwork) {
         prefs.edit().remove(photoKey(a.dir.name)).apply()
+        flip.forget(a.dir.name) // flip book: its gallery badge goes with it
         vm.deleteArtwork(a)
     }
 
@@ -356,6 +359,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
      * up; a new drawing starts with the default brush (the marker) in black.
      */
     fun canvasOpened() {
+        flip.opened() // flip book: a new one turns Animation Assist on first
         leavingAsked = false
         drewSinceOpen = false
         copiedRevision = revision()
@@ -426,6 +430,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     /** Home: the drawing saved and closed; a changed one copied to Photos first (in place of its last copy). */
     fun goHome() {
+        if (!flip.readyToLeave()) return // flip book: playing stops; not while its movie is saved
         if (leaving || savingPhoto) return
         val key = vm.artworkFolder()?.name
         val changed = drewSinceOpen && revision() != copiedRevision

@@ -77,6 +77,10 @@ internal fun KidHome(engine: KidEngine) {
             val h = minOf(root.width, root.height).coerceAtLeast(1)
             engine.newDrawing(w, h)
         },
+        // flip book: a new drawing the same size, with Animation Assist on
+        HomeAction("New flip book", KidGlyph.NEW, FlipFill) {
+            engine.flip.startNew { engine.newDrawing(maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1)) }
+        },
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
         engine.windowSize(constraints.maxWidth, constraints.maxHeight)
@@ -104,7 +108,10 @@ internal fun KidHome(engine: KidEngine) {
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
                     items(drawings, key = { it.dir.path }) { a ->
-                        DrawingCard(a, engine.galleryVersion, open = { engine.open(a) }, more = { menuFor = a })
+                        Box { // flip book: a badge on a flip book's card
+                            DrawingCard(a, engine.galleryVersion, open = { engine.open(a) }, more = { menuFor = a })
+                            if (engine.flip.isFlipBookFolder(a.dir.name)) FlipBookBadge(Modifier.align(Alignment.BottomStart))
+                        }
                     }
                 }
             }

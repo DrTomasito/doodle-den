@@ -47,9 +47,10 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
     val line = w * 0.075f
     val thin = Stroke(width = line, cap = StrokeCap.Round, join = StrokeJoin.Round)
     fun p(x: Float, y: Float) = Offset(x * w, y * h)
-    fun poly(vararg pts: Offset) = Path().apply {
-        moveTo(pts[0].x, pts[0].y)
-        for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+    // (x, y pairs, as shares of the size)
+    fun poly(vararg xy: Float) = Path().apply {
+        moveTo(xy[0] * w, xy[1] * h)
+        for (i in 2 until xy.size step 2) lineTo(xy[i] * w, xy[i + 1] * h)
         close()
     }
     fun box(l: Float, t: Float, r: Float, b: Float, fill: Color, round: Float = 0.04f) {
@@ -62,7 +63,7 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
     }
     when (glyph) {
         KidGlyph.HOME -> {
-            shape(poly(p(0.12f, 0.50f), p(0.50f, 0.14f), p(0.88f, 0.50f)), Color.Transparent)
+            shape(poly(0.12f, 0.50f, 0.50f, 0.14f, 0.88f, 0.50f), Color.Transparent)
             box(0.22f, 0.48f, 0.78f, 0.88f, Color.Transparent, 0.03f)
             drawRoundRect(ink, p(0.42f, 0.62f), Size(0.16f * w, 0.26f * h), CornerRadius(0.03f * w))
         }
@@ -70,7 +71,7 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
         KidGlyph.REDO -> scale(-1f, 1f) { undoArrow(ink, line) }
         KidGlyph.PHOTO -> {
             box(0.10f, 0.18f, 0.90f, 0.82f, Color.White, 0.08f)
-            drawPath(poly(p(0.16f, 0.76f), p(0.38f, 0.44f), p(0.56f, 0.66f), p(0.68f, 0.52f), p(0.84f, 0.76f)), paint)
+            drawPath(poly(0.16f, 0.76f, 0.38f, 0.44f, 0.56f, 0.66f, 0.68f, 0.52f, 0.84f, 0.76f), paint)
             drawCircle(Color(0xFFFFC233), 0.08f * w, p(0.70f, 0.34f))
         }
         KidGlyph.ERASER -> rotate(-40f) {
@@ -109,13 +110,13 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
         KidGlyph.PENCIL -> rotate(-45f) {
             box(0.20f, 0.38f, 0.68f, 0.62f, paint, 0.02f)
             box(0.08f, 0.38f, 0.20f, 0.62f, Pink, 0.04f)
-            shape(poly(p(0.68f, 0.38f), p(0.92f, 0.50f), p(0.68f, 0.62f)), Wood)
-            drawPath(poly(p(0.84f, 0.46f), p(0.92f, 0.50f), p(0.84f, 0.54f)), paint)
+            shape(poly(0.68f, 0.38f, 0.92f, 0.50f, 0.68f, 0.62f), Wood)
+            drawPath(poly(0.84f, 0.46f, 0.92f, 0.50f, 0.84f, 0.54f), paint)
         }
         KidGlyph.MARKER -> rotate(-45f) {
             box(0.10f, 0.34f, 0.62f, 0.66f, Color.White, 0.08f)
             drawRect(paint, p(0.40f, 0.36f), Size(0.10f * w, 0.28f * h))
-            shape(poly(p(0.62f, 0.38f), p(0.80f, 0.42f), p(0.92f, 0.50f), p(0.80f, 0.58f), p(0.62f, 0.62f)), paint)
+            shape(poly(0.62f, 0.38f, 0.80f, 0.42f, 0.92f, 0.50f, 0.80f, 0.58f, 0.62f, 0.62f), paint)
         }
         KidGlyph.PAINT -> rotate(-45f) {
             box(0.06f, 0.45f, 0.52f, 0.55f, Color(0xFFB7794B), 0.05f)
@@ -132,12 +133,12 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
             box(0.10f, 0.36f, 0.70f, 0.64f, paint, 0.04f)
             drawLine(ink.copy(alpha = 0.55f), p(0.24f, 0.36f), p(0.24f, 0.64f), line * 0.7f)
             drawLine(ink.copy(alpha = 0.55f), p(0.56f, 0.36f), p(0.56f, 0.64f), line * 0.7f)
-            shape(poly(p(0.70f, 0.40f), p(0.90f, 0.46f), p(0.90f, 0.54f), p(0.70f, 0.60f)), paint)
+            shape(poly(0.70f, 0.40f, 0.90f, 0.46f, 0.90f, 0.54f, 0.70f, 0.60f), paint)
         }
         KidGlyph.PEN -> rotate(-45f) {
             box(0.06f, 0.42f, 0.60f, 0.58f, Color(0xFF3B3F4A), 0.06f)
             box(0.60f, 0.40f, 0.72f, 0.60f, Metal, 0.02f)
-            shape(poly(p(0.72f, 0.42f), p(0.94f, 0.50f), p(0.72f, 0.58f)), paint)
+            shape(poly(0.72f, 0.42f, 0.94f, 0.50f, 0.72f, 0.58f), paint)
         }
         KidGlyph.SPRAY -> {
             box(0.20f, 0.36f, 0.58f, 0.90f, paint, 0.08f)

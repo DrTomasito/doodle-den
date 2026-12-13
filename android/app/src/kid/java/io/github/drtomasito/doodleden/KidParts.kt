@@ -122,11 +122,12 @@ internal fun KidToolButton(
 ) {
     val fill = if (selected) Kid.Accent else Kid.Button
     val ink = if (selected) Color.White else Kid.Ink
+    val isOn = selected
     Column(
         modifier.width(width).height(height).clip(RoundedCornerShape(20.dp)).background(fill)
             .alpha(if (enabled) 1f else 0.35f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { this.selected = selected }
+            .semantics { this.selected = isOn }
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

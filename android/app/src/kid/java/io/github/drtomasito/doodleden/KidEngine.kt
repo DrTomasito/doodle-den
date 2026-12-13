@@ -71,10 +71,14 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     fun newDrawing(width: Int, height: Int) {
         if (vm.opening || vm.session != null) return
         wantDefaultBrush = true
+        leavingAsked = false
         vm.newArtwork(width.coerceAtLeast(1), height.coerceAtLeast(1))
     }
 
-    fun open(a: Artwork) = vm.openArtwork(a)
+    fun open(a: Artwork) {
+        leavingAsked = false
+        vm.openArtwork(a)
+    }
 
     /** A drawing whose opening closed the app last time, while asked about. */
     val crashedDrawing: Artwork? get() = vm.openingEndedApp?.artwork
@@ -82,6 +86,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     fun openCrashedAnyway() {
         val o = vm.openingEndedApp ?: return
         vm.openingEndedApp = null
+        leavingAsked = false
         vm.openArtwork(o.artwork, anyway = true, then = o.then)
     }
 
@@ -203,7 +208,10 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     /** The drawing couldn't be saved as it was left (the storage full, say): asked to stay or leave. */
     val cantSaveToLeave: Boolean get() = vm.leaveUnsaved != null
 
-    fun stayUnsaved() = vm.stayUnsaved()
+    fun stayUnsaved() {
+        leavingAsked = false
+        vm.stayUnsaved()
+    }
 
     fun leaveWithoutSaving() = vm.leaveWithoutSaving()
 
@@ -213,9 +221,13 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     var savingPhoto by mutableStateOf(false)
         private set
 
-    /** The drawing is being left (its copy for Photos written first). */
-    var leaving by mutableStateOf(false)
-        private set
+    private var leavingAsked by mutableStateOf(false)
+
+    /**
+     * The drawing is being left: its copy for Photos written, then the drawing saved, until the
+     * home screen shows (or the drawing can't be saved, and that is asked).
+     */
+    val leaving: Boolean get() = leavingAsked && vm.screen == Screen.CANVAS && vm.leaveUnsaved == null
 
     /** Save a copy to Photos as a drawing is left, if it changed. */
     var autoCopyOnLeave = true
@@ -228,6 +240,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     /** The drawing screen shows a drawing just opened: what it starts with. */
     fun canvasOpened() {
+        leavingAsked = false
         drewSinceOpen = false
         copiedRevision = revision()
         if (wantDefaultBrush) {
@@ -296,14 +309,14 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         if (leaving || savingPhoto) return
         val key = vm.artworkFolder()?.name
         val changed = drewSinceOpen && revision() != copiedRevision
+        // (strokes held off from here until the home screen shows)
+        leavingAsked = true
         if (!autoCopyOnLeave || !KidPhotos.supported || key == null || !changed) {
             vm.closeArtwork()
             return
         }
-        leaving = true
         scope.launch {
             val png = exportPng()
-            leaving = false
             vm.closeArtwork()
             if (png != null) withContext(Dispatchers.IO) { runCatching { putInPhotos(png, key) } }
         }

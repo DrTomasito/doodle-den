@@ -143,6 +143,14 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      # the Android jar the screens' tests run on (Robolectric fetches it from Maven Central into
+      # ~/.m2 on a first run, and Maven Central at times answers "too many requests"): kept between runs
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
       - name: Kid unit tests
         # after the APK is kept, so a build can be tried on a tablet whatever the tests say; without the
         # configuration cache, which Gradle at times fails to write for the test compile.

@@ -3,12 +3,14 @@ package io.github.drtomasito.doodleden
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,12 +81,17 @@ internal fun ColoringGate(coloring: KidColoring, content: @Composable () -> Unit
         coloring.opened()
         snapshotFlow { coloring.wanted() }.collect { coloring.follow(it) }
     }
+    // polish: two fingers tapped undo (or redo) as the Undo and Redo buttons do
+    LaunchedEffect(coloring) {
+        val before = coloring.noticeId
+        snapshotFlow { coloring.noticeId }.collect { if (it != null && it != before) coloring.noticeSeen() }
+    }
     DisposableEffect(coloring) { onDispose { coloring.closed() } }
 }
 
-/** A coloring picture's bar (nothing for an ordinary drawing). */
+/** A coloring picture's bar (nothing for an ordinary drawing): a column, or a strip if [horizontal]. */
 @Composable
-internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier) {
+internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier, horizontal: Boolean = false) {
     val picture = coloring.picture ?: return
     ColoringPanel(
         current = picture.current,
@@ -97,12 +104,30 @@ internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier) {
         onFill = coloring::fill,
         onStayInside = coloring::toggleStayInside,
         modifier = modifier,
+        horizontal = horizontal,
     )
 }
 
 /**
+ * Polish: a coloring picture's bar as one strip, centred, for the drawing screen's bottom column
+ * while the tablet is upright (nothing for an ordinary drawing).
+ */
+@Composable
+internal fun ColoringStrip(coloring: KidColoring) {
+    if (coloring.picture == null) return
+    Column {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            ColoringBar(coloring, horizontal = true)
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+/**
  * The three layer buttons, top to bottom as the layers lie, each with its eye; then Fill (on Color
- * and Background) and the Stay inside switch (on Color).
+ * and Background) and the Stay inside switch (on Color). A column (beside the canvas, the tablet
+ * lying down), or if [horizontal] one strip left to right (along the bottom, the tablet upright):
+ * it fits an 800dp-wide screen, and scrolls only if a screen is narrower still.
  */
 @Composable
 internal fun ColoringPanel(
@@ -116,7 +141,37 @@ internal fun ColoringPanel(
     onFill: () -> Unit,
     onStayInside: () -> Unit,
     modifier: Modifier = Modifier,
+    horizontal: Boolean = false,
 ) {
+    if (horizontal) {
+        // polish: the strip, for a tablet held upright
+        KidPanel(modifier) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (which in ColoringLayer.entries) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ColoringButton(which.label, selected = current == which, faded = which in hidden, width = STRIP_LAYER_WIDTH, onClick = { onPick(which) }) { ink ->
+                            drawLayerIcon(which, ink, paint)
+                        }
+                        EyeButton(which, shown = which !in hidden) { onEye(which) }
+                    }
+                }
+                if (ColoringRules.fillOffered(current) || ColoringRules.stayInsideOffered(current)) {
+                    Box(Modifier.width(2.dp).height(56.dp).background(Kid.Line))
+                }
+                if (ColoringRules.fillOffered(current)) {
+                    ColoringButton("Fill", selected = filling, width = 96.dp, onClick = onFill) { ink -> drawBucket(ink, paint) }
+                }
+                if (ColoringRules.stayInsideOffered(current)) {
+                    ColoringButton("Stay inside", selected = stayInside, width = 112.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                }
+            }
+        }
+        return
+    }
     KidPanel(modifier) {
         Column(
             Modifier.verticalScroll(rememberScrollState()),
@@ -144,6 +199,9 @@ internal fun ColoringPanel(
         }
     }
 }
+
+/** A layer button's width on the strip: three of them with their eyes, Fill and Stay inside fit 800dp. */
+private val STRIP_LAYER_WIDTH = 108.dp
 
 /** A big button as the kid screens have them (see KidToolButton), its picture drawn by [icon] in the ink given. */
 @Composable

@@ -450,6 +450,17 @@ class CanvasSurfaceView(context: Context, private val vm: CanvasViewModel) : Sur
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // a Samsung pen touching with its button held: its own actions, taken as Android's ([samsungPenAction])
+        samsungPenAction(e.actionMasked)?.let { plain ->
+            if (plain == MotionEvent.ACTION_DOWN) AppLog.i(TAG, "a pen's touch came as Samsung's own (action ${e.actionMasked}), its button held")
+            val copy = MotionEvent.obtain(e)
+            copy.action = plain
+            try {
+                return onTouchEvent(copy)
+            } finally {
+                copy.recycle()
+            }
+        }
         val s = session ?: return true
         // Edit Layout moves the bars: the canvas takes no touch (no colour picked, nothing painted)
         if (vm.editingLayout) return true

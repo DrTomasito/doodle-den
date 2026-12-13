@@ -200,6 +200,7 @@ mod sound_file;
 #[cfg(test)]
 mod stack_tests;
 mod stand_ins;
+mod stay_inside;
 mod stock_brushes;
 mod stock_images;
 mod stock_library;
@@ -1143,6 +1144,8 @@ pub(crate) struct State {
     /// While a colour selection's threshold is dragged: the selection before it, and the layer read once.
     selection_before: Option<Option<procraft_engine::selection::Mask>>,
     colour_source: Option<selection::ColourSource>,
+    /// Stay Inside: whether it is on, and the region the open stroke keeps to (stay_inside.rs).
+    stay_inside: stay_inside::StayInside,
     /// An adjustment is open on the current layer, and what it last drew.
     adjusting: bool,
     /// The open adjustment's values, as the apps show them (adjusting.rs).
@@ -1392,6 +1395,13 @@ impl State {
 
     /// Finishes an open stroke.
     fn finish_stroke(&mut self) {
+        self.finish_open_stroke();
+        // one that kept to a region (Stay Inside) gives the selection back
+        self.stay_inside_end();
+    }
+
+    /// [`State::finish_stroke`], but for the selection a stroke that kept to a region gives back.
+    fn finish_open_stroke(&mut self) {
         // a stroke filling what it encloses fills it
         if self.end_fill(&[]) {
             return;
@@ -3420,6 +3430,7 @@ impl CanvasSession {
             display_lut: None,
             selection_before: None,
             colour_source: None,
+            stay_inside: stay_inside::StayInside::default(),
             feather_base: None,
             feather_edge: false,
             selection_outlines: Vec::new(),
@@ -3805,6 +3816,11 @@ impl CanvasSession {
                 style.grain = None;
             }
         }
+        // with Stay Inside on, a paint stroke keeps to the region of the reference layer it starts
+        // in (a fill keeps to its own path): the canvas's selection, set before anything is drawn
+        if fill.is_none() {
+            st.stay_inside_begin(tool, current, &samples);
+        }
         let second = st.second_brush(tool, current, &brush, &style).filter(|_| fill.is_none());
         let diameter = diameter * st.brush_scale();
         st.strokes = st.strokes.wrapping_add(1);
@@ -4095,6 +4111,8 @@ impl Shared {
             }
             self.stroke_lag.lock().stamped(stamping.elapsed());
         }
+        // one that kept to a region (Stay Inside) gives the selection back, its stamps laid first
+        st.stay_inside_end();
         st.redraw_painted_on();
         st.bake_painted_on();
         st.remember_last_stroke();
@@ -4267,6 +4285,8 @@ impl CanvasSession {
             st.redraw_painted_on();
             self.shared.frame(st);
         }
+        // one that kept to a region (Stay Inside) gives the selection back
+        st.stay_inside_end();
     }
 
     /// A step of a two-finger gesture (see `View::gesture`).

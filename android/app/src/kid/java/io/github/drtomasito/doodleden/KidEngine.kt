@@ -16,6 +16,7 @@ import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import io.github.artcraftandroid.procraft.canvas.Screen
 import io.github.artcraftandroid.procraft.core.BrushInfo
 import io.github.artcraftandroid.procraft.core.BrushSetInfo
+import io.github.artcraftandroid.procraft.core.CanvasSession
 import io.github.artcraftandroid.procraft.core.ToolKind
 import io.github.artcraftandroid.procraft.gallery.Artwork
 import io.github.artcraftandroid.procraft.ui.CanvasSpace
@@ -194,25 +195,52 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         val now = vm.currentBrush
         if (now == null || now.set != info.set || now.index != info.index) {
             vm.chooseBrush(info)
-            runCatching {
-                val canvas = s.info()
-                val target = maxOf(canvas.width, canvas.height).toFloat() * KidBrushes.ERASER_SHARE
-                val slider = KidBrushes.sliderFor(target) { v ->
-                    s.setBrushSize(v)
-                    s.info().brushDiameter
-                }
-                vm.changeSize(slider)
-            }
+            runCatching { sizeTo(s, KidBrushes.ERASER_SHARE) }
         }
         // full strength (the kid has no opacity slider)
         vm.changeOpacity(1f)
         if (was != ToolKind.ERASE) vm.select(was)
     }
 
+    /**
+     * The current tool's brush made [share] of the canvas's longer side wide (the width the
+     * engine gives it at a full press), through its size slider (the nearest it can get).
+     */
+    private fun sizeTo(s: CanvasSession, share: Float) {
+        val canvas = s.info()
+        val target = maxOf(canvas.width, canvas.height).toFloat() * share
+        val slider = KidBrushes.sliderFor(target) { v ->
+            s.setBrushSize(v)
+            s.info().brushDiameter
+        }
+        vm.changeSize(slider)
+    }
+
+    // polish: each brush starts at its own width once; his own size wins from then on (StartSizes.kt)
+    private val startSizes = StartSizes(prefs.getStringSet(START_SIZES, null)?.toSet() ?: emptySet())
+
+    private fun settleSize(id: String) {
+        if (startSizes.settle(id)) prefs.edit().putStringSet(START_SIZES, startSizes.ids).apply()
+    }
+
+    /**
+     * [brush], painting now, made its starting width if it never had it (and he never sized it).
+     * ProCraft keeps each brush's size itself, for every drawing and between runs of the app.
+     */
+    private fun startWidth(brush: KidBrush) {
+        if (!startSizes.wants(brush.id) || vm.tool != ToolKind.PAINT) return
+        val share = KidBrushes.startShare(brush.id) ?: return
+        val s = vm.session ?: return
+        if (runCatching { sizeTo(s, share) }.isSuccess) settleSize(brush.id)
+    }
+
     /** The brush size, 0..1 of the brush's own range. */
     val size: Float get() = vm.size.coerceIn(0f, 1f)
 
-    fun changeSize(value: Float) = vm.changeSize(value.coerceIn(0f, 1f))
+    fun changeSize(value: Float) {
+        vm.changeSize(value.coerceIn(0f, 1f))
+        currentBrushId?.let(::settleSize) // polish: his size for this brush wins from now on
+    }
 
     /** How wide the brush paints on the screen now, in pixels (0 if not known). */
     fun brushWidthOnScreen(): Float = runCatching { vm.brushScreenDiameter() }.getOrDefault(0f)
@@ -271,6 +299,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         if (info != null) {
             vm.chooseBrush(info)
             paintBrushId = brush.id
+            startWidth(brush) // polish
         }
     }
 
@@ -376,6 +405,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
             vm.setRgb(srgbToCanvas(KidPalette.first().first))
         } else {
             paintBrushId = currentBrushId
+            KidBrushes.byId(paintBrushId)?.let(::startWidth) // polish: a brush painting as it opens starts at its width too
         }
     }
 
@@ -459,6 +489,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         private const val PREFS = "kid"
         private const val RECENT_COLORS = "recent_colors"
         private const val PHOTO_PREFIX = "photo_"
+        private const val START_SIZES = "start_sizes_v1" // polish: the brushes whose width is settled
         private const val OPAQUE = 0xFF000000.toInt()
     }
 }

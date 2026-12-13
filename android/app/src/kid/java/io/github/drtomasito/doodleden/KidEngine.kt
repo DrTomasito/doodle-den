@@ -1,0 +1,320 @@
+package io.github.drtomasito.doodleden
+
+import android.content.Context
+import android.net.Uri
+import android.view.View
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.viewModelScope
+import io.github.artcraftandroid.procraft.canvas.CanvasSurfaceView
+import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
+import io.github.artcraftandroid.procraft.canvas.Screen
+import io.github.artcraftandroid.procraft.core.BrushInfo
+import io.github.artcraftandroid.procraft.core.BrushSetInfo
+import io.github.artcraftandroid.procraft.core.ToolKind
+import io.github.artcraftandroid.procraft.gallery.Artwork
+import io.github.artcraftandroid.procraft.ui.CanvasSpace
+import java.io.File
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+/**
+ * The one doorway from the kid screens to the full app's model and engine: every call the kid
+ * screens make goes through here, so a change upstream changes this file only. Its own state (a
+ * message to show, saving under way, the recent colours) is Compose state, read by the screens.
+ */
+class KidEngine(private val vm: CanvasViewModel, context: Context) {
+    private val app: Context = context.applicationContext
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val scope get() = vm.viewModelScope
+
+    /** The app's name as the tablet shows it (given at build time). */
+    val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
+
+    /** The kid settings of the pen and the fingers, once (see [KidDefaults]). */
+    fun applyKidDefaults() = KidDefaults.applyOnce(app, vm)
+
+    // ---- where the app is ----
+
+    /** A drawing is open (else the home screen shows). */
+    val onCanvas: Boolean get() = vm.screen == Screen.CANVAS
+
+    /** A drawing is being opened or made. */
+    val opening: Boolean get() = vm.opening
+
+    /** The drawing view, on the engine's canvas. */
+    fun canvasView(context: Context): View = CanvasSurfaceView(context, vm)
+
+    // ---- the home screen ----
+
+    /** The drawings, newest first. */
+    val drawings: List<Artwork> get() = vm.artworks.sortedByDescending { it.modified }
+
+    /** Changes as drawings are saved, so their pictures are read again. */
+    val galleryVersion: Int get() = vm.galleryVersion
+
+    fun refreshGallery() = vm.refreshGallery()
+
+    /** The window's size in pixels, as the home screen sees it (the engine's opening view uses it). */
+    fun windowSize(width: Int, height: Int) {
+        if (width > 1 && height > 1) vm.windowPx = IntSize(width, height)
+    }
+
+    /** A new drawing [width] × [height] pixels, opened, with the default brush. */
+    fun newDrawing(width: Int, height: Int) {
+        if (vm.opening || vm.session != null) return
+        wantDefaultBrush = true
+        vm.newArtwork(width.coerceAtLeast(1), height.coerceAtLeast(1))
+    }
+
+    fun open(a: Artwork) = vm.openArtwork(a)
+
+    /** A drawing whose opening closed the app last time, while asked about. */
+    val crashedDrawing: Artwork? get() = vm.openingEndedApp?.artwork
+
+    fun openCrashedAnyway() {
+        val o = vm.openingEndedApp ?: return
+        vm.openingEndedApp = null
+        vm.openArtwork(o.artwork, anyway = true, then = o.then)
+    }
+
+    fun dontOpenCrashed() {
+        vm.openingEndedApp = null
+    }
+
+    fun duplicate(a: Artwork) = vm.duplicateArtwork(a)
+
+    /** [a] deleted (its copy in Photos stays there, for the family's backup). */
+    fun delete(a: Artwork) {
+        prefs.edit().remove(photoKey(a.dir.name)).apply()
+        vm.deleteArtwork(a)
+    }
+
+    // ---- the drawing screen ----
+
+    val canUndo: Boolean get() = vm.canUndo
+    val canRedo: Boolean get() = vm.canRedo
+
+    fun undo() = vm.undo()
+
+    fun redo() = vm.redo()
+
+    val erasing: Boolean get() = vm.tool == ToolKind.ERASE
+
+    fun erase() = vm.select(ToolKind.ERASE)
+
+    /** The brush size, 0..1 of the brush's own range. */
+    val size: Float get() = vm.size.coerceIn(0f, 1f)
+
+    fun changeSize(value: Float) = vm.changeSize(value.coerceIn(0f, 1f))
+
+    /** How wide the brush paints on the screen now, in pixels (0 if not known). */
+    fun brushWidthOnScreen(): Float = runCatching { vm.brushScreenDiameter() }.getOrDefault(0f)
+
+    private var resolvedFrom: List<BrushSetInfo>? = null
+    private var resolved: List<Pair<KidBrush, BrushInfo?>> = emptyList()
+
+    /** The brush buttons, each with the library's brush behind it (none if it can't be found). */
+    val brushes: List<Pair<KidBrush, BrushInfo?>>
+        get() {
+            val sets = vm.brushSets
+            if (sets !== resolvedFrom) {
+                val library = sets.map { set -> set.name to set.brushes.map { it.name } }
+                resolved = KidBrushes.ALL.map { kb ->
+                    kb to KidBrushes.resolve(kb, library)?.let { (si, bi) -> sets.getOrNull(si)?.brushes?.getOrNull(bi) }
+                }
+                resolvedFrom = sets
+            }
+            return resolved
+        }
+
+    /** The brush button painting now: none while erasing, or with a brush of none of the buttons. */
+    val currentBrushId: String?
+        get() {
+            if (vm.tool != ToolKind.PAINT) return null
+            val now = vm.currentBrush ?: return null
+            return brushes.firstOrNull { (_, b) -> b != null && b.set == now.set && b.index == now.index }?.first?.id
+        }
+
+    /** Paints with [brush]'s library brush. */
+    fun chooseBrush(brush: KidBrush) {
+        val info = brushes.firstOrNull { it.first.id == brush.id }?.second
+        if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
+        if (info != null) vm.chooseBrush(info)
+    }
+
+    // ---- colour ----
+
+    private val recent = RecentColors(RecentColors.decode(prefs.getString(RECENT_COLORS, null)))
+
+    /** The colours used last, newest first (0xRRGGBB, sRGB). */
+    var recentColors by mutableStateOf(recent.colors)
+        private set
+
+    /** The paint colour, as sRGB 0xRRGGBB. */
+    val color: Int get() = canvasToSrgb(vm.colorRgb())
+
+    /** Paints in [srgb] (0xRRGGBB), the paint tool chosen if the eraser was; it goes first in the recent colours. */
+    fun chooseColor(srgb: Int) {
+        if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
+        vm.setRgb(srgbToCanvas(srgb and 0xFFFFFF))
+        recentColors = recent.add(srgb)
+        prefs.edit().putString(RECENT_COLORS, recent.encode()).apply()
+    }
+
+    /** An sRGB colour as the open canvas's numbers (Display P3 for the engine's new drawings). */
+    private fun srgbToCanvas(rgb: Int): Int {
+        if (!CanvasSpace.p3) return rgb
+        val c = Color(rgb or OPAQUE).convert(ColorSpaces.DisplayP3)
+        return pack(c.red, c.green, c.blue)
+    }
+
+    /** The open canvas's colour numbers as sRGB. */
+    private fun canvasToSrgb(rgb: Int): Int {
+        if (!CanvasSpace.p3) return rgb and 0xFFFFFF
+        val c = Color(((rgb shr 16) and 0xFF) / 255f, ((rgb shr 8) and 0xFF) / 255f, (rgb and 0xFF) / 255f, 1f, ColorSpaces.DisplayP3)
+            .convert(ColorSpaces.Srgb)
+        return pack(c.red, c.green, c.blue)
+    }
+
+    private fun pack(r: Float, g: Float, b: Float): Int {
+        fun ch(v: Float) = (v * 255f).roundToInt().coerceIn(0, 255)
+        return (ch(r) shl 16) or (ch(g) shl 8) or ch(b)
+    }
+
+    // ---- messages and questions ----
+
+    private var notice by mutableStateOf<String?>(null)
+
+    /** A short message to show: the kid screens' own, else the engine's. */
+    val message: String? get() = notice ?: vm.message
+
+    fun clearMessage() {
+        if (notice != null) notice = null else vm.message = null
+    }
+
+    /** The drawing couldn't be saved as it was left (the storage full, say): asked to stay or leave. */
+    val cantSaveToLeave: Boolean get() = vm.leaveUnsaved != null
+
+    fun stayUnsaved() = vm.stayUnsaved()
+
+    fun leaveWithoutSaving() = vm.leaveWithoutSaving()
+
+    // ---- saving to Photos, and leaving ----
+
+    /** A picture is being written for Photos. */
+    var savingPhoto by mutableStateOf(false)
+        private set
+
+    /** The drawing is being left (its copy for Photos written first). */
+    var leaving by mutableStateOf(false)
+        private set
+
+    /** Save a copy to Photos as a drawing is left, if it changed. */
+    var autoCopyOnLeave = true
+
+    private var wantDefaultBrush = false
+    private var drewSinceOpen = false
+    private var copiedRevision: ULong? = null
+
+    private fun revision(): ULong? = runCatching { vm.session?.info()?.revision }.getOrNull()
+
+    /** The drawing screen shows a drawing just opened: what it starts with. */
+    fun canvasOpened() {
+        drewSinceOpen = false
+        copiedRevision = revision()
+        if (wantDefaultBrush) {
+            wantDefaultBrush = false
+            chooseBrush(KidBrushes.DEFAULT)
+        }
+    }
+
+    /** Something was drawn (undo became possible) since the drawing opened. */
+    fun drew() {
+        drewSinceOpen = true
+    }
+
+    /** The open drawing as a PNG file in the cache, or null. */
+    private suspend fun exportPng(): File? {
+        val s = vm.session ?: return null
+        return withContext(Dispatchers.IO) {
+            val dir = File(app.cacheDir, "kid-photos").apply { mkdirs() }
+            val file = File(dir, "drawing-${System.nanoTime()}.png")
+            runCatching {
+                s.exportPng(file.path)
+                file
+            }.getOrNull()?.takeIf { it.isFile && it.length() > 0 }.also { if (it == null) file.delete() }
+        }
+    }
+
+    /**
+     * [png] put in Photos as the copy of the drawing in folder [key], the copy before it taken out
+     * (one copy per drawing, the newest). The file goes either way. Off the main thread.
+     */
+    private fun putInPhotos(png: File, key: String): Boolean {
+        try {
+            if (!KidPhotos.supported) return false
+            val now = System.currentTimeMillis()
+            val uri = KidPhotos.insertPng(app, png, PhotoNames.fileName(now, TimeZone.getDefault()), PhotoNames.relativePath(appLabel), now) ?: return false
+            val old = prefs.getString(photoKey(key), null)
+            prefs.edit().putString(photoKey(key), uri.toString()).apply()
+            if (old != null && old != uri.toString()) KidPhotos.delete(app, Uri.parse(old))
+            return true
+        } finally {
+            png.delete()
+        }
+    }
+
+    /** Save to Photos: the drawing as it is now, said when done. */
+    fun saveToPhotos() {
+        if (savingPhoto || leaving) return
+        if (!KidPhotos.supported) {
+            notice = "Saving to Photos doesn't work on this tablet."
+            return
+        }
+        val key = vm.artworkFolder()?.name ?: return
+        savingPhoto = true
+        scope.launch {
+            val rev = revision()
+            val png = exportPng()
+            val saved = png != null && withContext(Dispatchers.IO) { runCatching { putInPhotos(png, key) }.getOrDefault(false) }
+            savingPhoto = false
+            if (saved) copiedRevision = rev
+            notice = if (saved) "Saved to Photos!" else "Oops, that didn't save. Try again."
+        }
+    }
+
+    /** Home: the drawing saved and closed; a changed one copied to Photos first (in place of its last copy). */
+    fun goHome() {
+        if (leaving || savingPhoto) return
+        val key = vm.artworkFolder()?.name
+        val changed = drewSinceOpen && revision() != copiedRevision
+        if (!autoCopyOnLeave || !KidPhotos.supported || key == null || !changed) {
+            vm.closeArtwork()
+            return
+        }
+        leaving = true
+        scope.launch {
+            val png = exportPng()
+            leaving = false
+            vm.closeArtwork()
+            if (png != null) withContext(Dispatchers.IO) { runCatching { putInPhotos(png, key) } }
+        }
+    }
+
+    private fun photoKey(folder: String) = PHOTO_PREFIX + folder
+
+    companion object {
+        private const val PREFS = "kid"
+        private const val RECENT_COLORS = "recent_colors"
+        private const val PHOTO_PREFIX = "photo_"
+        private const val OPAQUE = 0xFF000000.toInt()
+    }
+}

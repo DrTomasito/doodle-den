@@ -224,24 +224,76 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
      */
     fun undo() {
         if (picture == null) return vm.undo()
-        repeat(ColoringRules.MOST_STEPS_A_TAP) {
-            if (!vm.canUndo) return
-            val step = stepOf { vm.undo() }
-            if (ColoringRules.isSetup(step)) {
-                vm.redo()
-                return
-            }
-            if (!ColoringRules.isLayerSwitch(step)) return
+        try {
+            undoSteps(ColoringRules.MOST_STEPS_A_TAP)
+        } finally {
+            ownNotice = vm.notice?.id // polish
         }
+    }
+
+    /** Up to [most] steps undone, until one that isn't a layer button's (a stroke). */
+    private fun undoSteps(most: Int) {
+        repeat(most) {
+            if (!vm.canUndo) return
+            if (!undoGoesOn(stepOf { vm.undo() })) return
+        }
+    }
+
+    /** After [step] was undone: whether Undo goes on (a layer button's step); a step of making the picture is put back at once. */
+    private fun undoGoesOn(step: String?): Boolean {
+        if (ColoringRules.isSetup(step)) {
+            vm.redo()
+            return false
+        }
+        return ColoringRules.isLayerSwitch(step)
     }
 
     /** Redo: the layer buttons' steps come back with the stroke after them. */
     fun redo() {
         if (picture == null) return vm.redo()
-        repeat(ColoringRules.MOST_STEPS_A_TAP) {
+        try {
+            redoSteps(ColoringRules.MOST_STEPS_A_TAP)
+        } finally {
+            ownNotice = vm.notice?.id // polish
+        }
+    }
+
+    /** Up to [most] steps redone, until one that isn't a layer button's (a stroke). */
+    private fun redoSteps(most: Int) {
+        repeat(most) {
             if (!vm.canRedo) return
-            val step = stepOf { vm.redo() }
-            if (!ColoringRules.isLayerSwitch(step)) return
+            if (!ColoringRules.isLayerSwitch(stepOf { vm.redo() })) return
+        }
+    }
+
+    // polish: an undo or redo made by ProCraft's own gestures (two fingers tapped) grouped as the
+    // Undo and Redo buttons group theirs
+
+    /** The notice of the last undo or redo made here; a newer one came from elsewhere. */
+    private var ownNotice: Long? = null
+
+    /** The engine's newest notice (an undo or redo says its step there). */
+    internal val noticeId: Long? get() = vm.notice?.id
+
+    /**
+     * A new notice seen: if it tells of an undo or redo made elsewhere (two fingers tapped) in a
+     * coloring picture, that one is finished as the buttons would: a layer button's step undone
+     * goes on to the stroke before it, one redone goes on to the stroke after it, and a step of
+     * making the picture undone is put back.
+     */
+    internal fun noticeSeen() {
+        val n = vm.notice ?: return
+        if (picture == null || n.id == ownNotice) return
+        ownNotice = n.id
+        val step = ColoringRules.stepName(n.text) ?: return
+        try {
+            if (n.text.trim().startsWith("Undo")) {
+                if (undoGoesOn(step)) undoSteps(ColoringRules.MOST_STEPS_A_TAP - 1)
+            } else if (ColoringRules.isLayerSwitch(step)) {
+                redoSteps(ColoringRules.MOST_STEPS_A_TAP - 1)
+            }
+        } finally {
+            ownNotice = vm.notice?.id
         }
     }
 

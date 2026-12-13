@@ -107,6 +107,20 @@ internal fun KidFlipStrip(flip: KidFlipEngine) {
     }
 }
 
+/**
+ * Polish: the drawing screen ([content]), once a new flip book's frames and settings are made
+ * (nothing shows for that moment), so making them is no undo step.
+ */
+@Composable
+internal fun FlipGate(flip: KidFlipEngine, content: @Composable () -> Unit) {
+    if (flip.setupPending) {
+        LaunchedEffect(Unit) { flip.finishSetup() }
+        Box(Modifier.fillMaxSize().background(Kid.Surround))
+        return
+    }
+    content()
+}
+
 /** While the flip book plays, a touch on the canvas stops it (and paints nothing). */
 @Composable
 internal fun KidFlipCanvasGuard(flip: KidFlipEngine) {
@@ -138,7 +152,7 @@ internal fun KidFlipSheets(engine: KidEngine) {
             onPingPong = { flip.changePlayback(if (it) AnimationPlayback.PING_PONG else AnimationPlayback.LOOP) },
             onSpeed = flip::changeSpeed,
             onOnion = flip::changeOnion,
-            onDone = { flip.sheet = null },
+            onDone = flip::closeSettings, // polish: changed settings saved
         )
         FlipSheet.FRAME -> FrameOptionsPanel(
             number = (flip.currentFrame ?: 0) + 1,

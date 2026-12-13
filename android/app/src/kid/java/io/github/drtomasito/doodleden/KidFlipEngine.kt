@@ -14,6 +14,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.viewModelScope
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
@@ -24,6 +25,7 @@ import io.github.artcraftandroid.procraft.core.CanvasSession
 import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -62,31 +64,59 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
 
     // ---- starting, opening and leaving ----
 
-    private var wantNew = false
-
     /** Seen to be a flip book since it opened: an undo that would turn it back into a drawing is put back. */
     private var guarding = false
 
     /** The panel open, if any. */
     var sheet by mutableStateOf<FlipSheet?>(null)
 
+    /**
+     * A new flip book asked for: Animation Assist is turned on once its drawing is open, before the
+     * drawing screen shows ([FlipGate] waits for [finishSetup]). Its canvas isn't made yet then, so
+     * that is no undo step, and Undo starts greyed (polish round 1).
+     */
+    var setupPending by mutableStateOf(false)
+        private set
+
     /** A new flip book: [make] makes the new drawing (as New drawing does); it opens with the flip book on. */
     fun startNew(make: () -> Unit) {
         if (vm.opening || vm.session != null) return
-        wantNew = true
+        setupPending = true
         make()
+        if (!vm.opening && vm.session == null) {
+            setupPending = false
+            return
+        }
+        // a drawing that didn't open leaves nothing waiting (for the next one opened)
+        scope.launch {
+            snapshotFlow { vm.opening }.first { !it }
+            if (vm.session == null) setupPending = false
+        }
     }
 
-    /** A drawing just opened on the drawing screen: a new flip book gets its frames and settings. */
+    /** The new flip book's drawing wasn't there yet at [finishSetup]: its frames are made as the drawing screen opens instead. */
+    private var setupLate = false
+
+    /** The new flip book's frames and settings (before its canvas is made: see [setupPending]). */
+    fun finishSetup() {
+        if (!setupPending) return
+        setupPending = false
+        if (vm.session == null) setupLate = true else turnOn()
+    }
+
+    private fun turnOn() {
+        if (vm.animation != null) return
+        vm.changeAnimationAssist(true)
+        vm.changeAnimation { kidStart(it) }
+    }
+
+    /** A drawing just opened on the drawing screen (a new flip book's frames made already, see [finishSetup]). */
     fun opened() {
         sheet = null
         guarding = false
-        if (wantNew) {
-            wantNew = false
-            if (vm.animation == null) {
-                vm.changeAnimationAssist(true)
-                vm.changeAnimation { kidStart(it) }
-            }
+        if (setupLate) {
+            setupLate = false
+            turnOn()
         }
         noticeFlipBook()
     }
@@ -232,8 +262,24 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
 
     // ---- the settings ----
 
+    /** The settings as the panel opened (polish: changed, the flip book is saved as the panel closes). */
+    private var settingsAtOpen: AnimationSettings? = null
+
     fun openSettings() {
+        settingsAtOpen = vm.animation
         sheet = FlipSheet.SETTINGS
+    }
+
+    /**
+     * The settings panel closed: changed settings saved with the drawing now (they are no undo
+     * step, so the drawing's autosave doesn't see them; leaving would save them, but not the app
+     * being closed some other way).
+     */
+    fun closeSettings() {
+        if (sheet == FlipSheet.SETTINGS) sheet = null
+        val was = settingsAtOpen ?: return
+        settingsAtOpen = null
+        if (vm.animation != null && vm.animation != was) vm.saveNow()
     }
 
     val playback: AnimationPlayback? get() = vm.animation?.playback

@@ -1,13 +1,14 @@
 package io.github.drtomasito.doodleden
 
 // The kid edition's brushes: a handful of the stock library's, each under a short name of its own.
-// The table below is the one place to change which stock brush stands behind each button.
+// The tables below are the one place to change which stock brush stands behind each button: the
+// rail down the side, the "More" tray's special brushes, and the eraser.
 
 /** A stock brush, by the name of its set and its own name (as `crates/core/src/stock_brushes.rs` has them). */
 data class StockBrushName(val set: String, val brush: String)
 
 /** The little picture drawn on a brush's button. */
-enum class KidBrushIcon { PENCIL, MARKER, PAINT, CRAYON, PEN, SPRAY }
+enum class KidBrushIcon { PENCIL, MARKER, PAINT, CRAYON, PEN, SPRAY, WATERCOLOR, SPLATTER, AIRBRUSH, CHARCOAL, CHALK, OIL, BRUSH_PEN, SPARKLE, FLOWER }
 
 /**
  * One brush button: its [id] (kept, never shown), its [label] (shown), its [icon], and the stock
@@ -18,24 +19,58 @@ data class KidBrush(val id: String, val label: String, val icon: KidBrushIcon, v
 object KidBrushes {
     private fun s(set: String, brush: String) = StockBrushName(set, brush)
 
-    /** The brush buttons, top to bottom. The first is what a new drawing starts with. */
-    val ALL: List<KidBrush> = listOf(
+    /** The brush buttons on the rail, top to bottom ("More" comes after them). The first is what a new drawing starts with. */
+    val RAIL: List<KidBrush> = listOf(
+        // a felt-tip marker: even and bold, for outlines first
+        KidBrush("marker", "Marker", KidBrushIcon.MARKER, listOf(s("Inking", "Marker"), s("Inking", "Marker Roll"), s("Inking", "Studio Pen"))),
         // a coloured pencil: textured, follows pressure, the colour strong enough to show
         KidBrush("pencil", "Pencil", KidBrushIcon.PENCIL, listOf(s("Sketching", "6B Pencil"), s("Sketching", "HB Pencil"), s("Sketching", "ProCraft Pencil"))),
-        // a felt marker: even and bold
-        KidBrush("marker", "Marker", KidBrushIcon.MARKER, listOf(s("Inking", "Marker"), s("Inking", "Marker Roll"), s("Inking", "Studio Pen"))),
-        // a round paint brush
-        KidBrush("paint", "Paint", KidBrushIcon.PAINT, listOf(s("Painting", "Round Brush"), s("Painting", "Gouache"), s("Painting", "Acrylic"))),
         // a wax crayon, then oil and soft pastels
         KidBrush("crayon", "Crayon", KidBrushIcon.CRAYON, listOf(s("Sketching", "Artist Crayon"), s("Sketching", "Oil Pastel"), s("Sketching", "Soft Pastel"))),
-        // an ink pen for outlines
+        // a round paint brush
+        KidBrush("paint", "Paint", KidBrushIcon.PAINT, listOf(s("Painting", "Round Brush"), s("Painting", "Gouache"), s("Painting", "Acrylic"))),
+        // an ink pen for fine outlines
         KidBrush("pen", "Pen", KidBrushIcon.PEN, listOf(s("Inking", "Gel Pen"), s("Inking", "Studio Pen"), s("Inking", "Technical Pen"))),
-        // the fun one: a spray can
-        KidBrush("spray", "Spray", KidBrushIcon.SPRAY, listOf(s("Spraypaints", "Medium Nozzle"), s("Spraypaints", "Fat Nozzle"), s("Spraypaints", "Splatter"))),
     )
 
+    /** The special brushes in the "More" tray, in the order shown (rows of five). */
+    val MORE: List<KidBrush> = listOf(
+        KidBrush("watercolor", "Watercolor", KidBrushIcon.WATERCOLOR, listOf(s("Painting", "Watercolor"), s("Water", "Wet Glaze"), s("Water", "Wash"))),
+        KidBrush("spray", "Spray", KidBrushIcon.SPRAY, listOf(s("Spraypaints", "Medium Nozzle"), s("Spraypaints", "Fat Nozzle"))),
+        KidBrush("splatter", "Splatter", KidBrushIcon.SPLATTER, listOf(s("Spraypaints", "Splatter"), s("Spraypaints", "Flicks"))),
+        KidBrush("airbrush", "Airbrush", KidBrushIcon.AIRBRUSH, listOf(s("Airbrushing", "Soft Airbrush"), s("Airbrushing", "Medium Airbrush"))),
+        KidBrush("charcoal", "Charcoal", KidBrushIcon.CHARCOAL, listOf(s("Charcoals", "Vine Charcoal"), s("Charcoals", "Willow Charcoal"), s("Charcoals", "Charcoal Block"))),
+        KidBrush("chalk", "Chalk", KidBrushIcon.CHALK, listOf(s("Calligraphy", "Chalk"), s("Sketching", "Soft Pastel"))),
+        KidBrush("oil", "Oil paint", KidBrushIcon.OIL, listOf(s("Painting", "Oil Paint"), s("Painting", "Acrylic"))),
+        KidBrush("brushpen", "Brush pen", KidBrushIcon.BRUSH_PEN, listOf(s("Calligraphy", "Brush Pen"), s("Calligraphy", "Script"))),
+        KidBrush("sparkle", "Sparkle", KidBrushIcon.SPARKLE, listOf(s("Vintage", "Disco"), s("Elements", "Crystals"))),
+        KidBrush("flowers", "Flowers", KidBrushIcon.FLOWER, listOf(s("Vintage", "Flower Power"))),
+    )
+
+    /** Every painting brush, the rail's then the tray's. */
+    val ALL: List<KidBrush> = RAIL + MORE
+
+    /**
+     * The eraser (not a button of its own here: the Eraser button and the pen's side button use it).
+     * A hard round tip at full strength whatever the pressure, with no grain: it clears what it
+     * touches, at any pressure. ("Livingstone": no size or opacity from pressure, its opacity full
+     * at every slider value; then Monoline, even and hard; then the hard airbrush.)
+     */
+    val ERASER: KidBrush = KidBrush(
+        "eraser", "Eraser", KidBrushIcon.PEN,
+        listOf(s("Basics", "Livingstone"), s("Calligraphy", "Monoline"), s("Airbrushing", "Hard Airbrush")),
+    )
+
+    /** How wide the eraser starts, as a share of the canvas's longer side (50 px on a 2000-px canvas: about a fingertip). */
+    const val ERASER_SHARE = 0.025f
+
     /** What a new drawing starts with. */
-    val DEFAULT: KidBrush get() = ALL.first()
+    val DEFAULT: KidBrush get() = RAIL.first()
+
+    /** Whether [id] is one of the "More" tray's brushes. */
+    fun inTray(id: String?): Boolean = id != null && MORE.any { it.id == id }
+
+    fun byId(id: String?): KidBrush? = ALL.firstOrNull { it.id == id }
 
     /**
      * Where [brush] is in [library] (each set's name with its brushes' names, in the library's
@@ -62,5 +97,22 @@ object KidBrushes {
             if (si >= 0) return si to 0
         }
         return null
+    }
+
+    /**
+     * The slider value (0..1) at which a brush paints [target] wide, found by halving: [widthAt]
+     * gives the width at a slider value and grows with it. The nearest it can get if [target] is
+     * past either end.
+     */
+    fun sliderFor(target: Float, widthAt: (Float) -> Float): Float {
+        var lo = 0f
+        var hi = 1f
+        if (widthAt(hi) <= target) return hi
+        if (widthAt(lo) >= target) return lo
+        repeat(24) {
+            val mid = (lo + hi) / 2f
+            if (widthAt(mid) < target) lo = mid else hi = mid
+        }
+        return (lo + hi) / 2f
     }
 }

@@ -107,6 +107,23 @@ jobs:
             "-Pkid.appName=$KID_APP_NAME"
           cp app/build/outputs/apk/kid/release/app-kid-release.apk "$GITHUB_WORKSPACE/dist/doodle-den-$VERSION.apk"
 
+      - name: Kid unit tests
+        # the kid edition's own tests (its logic, and its screens' pieces on Robolectric); the
+        # full app's own tests run in ProCraft's CI
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon :app:testKidDebugUnitTest \
+            "-Pprocraft.abis=arm64-v8a" \
+            --tests "io.github.drtomasito.*"
+
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kid-test-reports
+          path: android/app/build/reports/tests/
+          if-no-files-found: ignore
+
       - name: Check the APK
         # its own app ID, its own key, and no way online
         run: |

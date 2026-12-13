@@ -41,9 +41,11 @@ object KidBrushes {
         KidBrush("airbrush", "Airbrush", KidBrushIcon.AIRBRUSH, listOf(s("Airbrushing", "Soft Airbrush"), s("Airbrushing", "Medium Airbrush"))),
         KidBrush("charcoal", "Charcoal", KidBrushIcon.CHARCOAL, listOf(s("Charcoals", "Vine Charcoal"), s("Charcoals", "Willow Charcoal"), s("Charcoals", "Charcoal Block"))),
         KidBrush("chalk", "Chalk", KidBrushIcon.CHALK, listOf(s("Calligraphy", "Chalk"), s("Sketching", "Soft Pastel"))),
-        KidBrush("oil", "Oil paint", KidBrushIcon.OIL, listOf(s("Painting", "Oil Paint"), s("Painting", "Acrylic"))),
+        // polish: thick, opaque paint ("Oil Paint" mixes wet with what is under it and came out patchy)
+        KidBrush("oil", "Oil paint", KidBrushIcon.OIL, listOf(s("Painting", "Gouache"), s("Painting", "Acrylic"))),
         KidBrush("brushpen", "Brush pen", KidBrushIcon.BRUSH_PEN, listOf(s("Calligraphy", "Brush Pen"), s("Calligraphy", "Script"))),
-        KidBrush("sparkle", "Sparkle", KidBrushIcon.SPARKLE, listOf(s("Vintage", "Disco"), s("Elements", "Crystals"))),
+        // polish: "Disco" darkens each stamp at random (up to 68%) and drew dark rings
+        KidBrush("sparkle", "Sparkle", KidBrushIcon.SPARKLE, listOf(s("Elements", "Crystals"))),
         KidBrush("flowers", "Flowers", KidBrushIcon.FLOWER, listOf(s("Vintage", "Flower Power"))),
     )
 
@@ -78,7 +80,8 @@ object KidBrushes {
         "pen" to 0.003f,
         "watercolor" to 0.03f,
         "spray" to 0.04f,
-        "splatter" to 0.05f,
+        // its drops follow pressure fully (a light press paints a fifth as wide) and jitter: wider to start
+        "splatter" to 0.08f,
         "airbrush" to 0.04f,
         "charcoal" to 0.012f,
         "chalk" to 0.012f,

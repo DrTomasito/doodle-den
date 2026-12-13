@@ -237,10 +237,11 @@ private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier)
                     height = RAIL_BUTTON_HEIGHT,
                 ) { engine.chooseBrush(brush) }
             }
-            // More shows the tray's brush last painted with, filled while it paints
+            // More shows the picture of the tray's brush last painted with, filled while it paints;
+            // its name stays "More" (polish: the button is how he finds the tray)
             val special = KidBrushes.byId(engine.paintBrushId)?.takeIf { KidBrushes.inTray(it.id) }
             KidToolButton(
-                special?.label ?: "More",
+                "More",
                 special?.icon?.glyph() ?: KidGlyph.MORE_BRUSHES,
                 paint = paint,
                 selected = special != null && current == special.id,

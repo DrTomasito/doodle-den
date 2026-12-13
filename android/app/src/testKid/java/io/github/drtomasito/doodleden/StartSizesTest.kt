@@ -13,8 +13,8 @@ class StartSizesTest {
         for (brush in KidBrushes.ALL) {
             val share = KidBrushes.startShare(brush.id)
             assertNotNull(brush.id, share)
-            // between 2 and 120 px on a 2000-px canvas
-            assertTrue("${brush.id} $share", share!! in 0.001f..0.06f)
+            // between 2 and 200 px on a 2000-px canvas
+            assertTrue("${brush.id} $share", share!! in 0.001f..0.1f)
         }
         assertEquals(KidBrushes.ALL.map { it.id }.toSet(), KidBrushes.START_SHARES.keys)
     }
@@ -61,5 +61,14 @@ class StartSizesTest {
     fun aBrushWithNoStartingWidthIsLeftAlone() {
         assertFalse(StartSizes(emptySet()).wants("eraser"))
         assertFalse(StartSizes(emptySet()).wants("nothing"))
+    }
+
+    @Test
+    fun theKidPressureCurveLiftsALightPressAndKeepsAFullOne() {
+        val curve = KidDefaults.PRESSURE_CURVE
+        assertEquals(0f to 0f, curve.first())
+        assertEquals(1f to 1f, curve.last())
+        assertTrue(curve.zipWithNext().all { (a, b) -> b.first > a.first && b.second >= a.second })
+        assertTrue(curve.all { (x, y) -> y >= x })
     }
 }

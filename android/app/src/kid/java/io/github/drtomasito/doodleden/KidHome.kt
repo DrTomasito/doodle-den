@@ -77,6 +77,10 @@ internal fun KidHome(engine: KidEngine) {
             val h = minOf(root.width, root.height).coerceAtLeast(1)
             engine.newDrawing(w, h)
         },
+        // M2: a coloring picture (Outline, Color and Background layers), the same size
+        HomeAction("New coloring picture", KidGlyph.CRAYON, ColoringGreen) {
+            engine.coloring.newColoringPicture(maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1))
+        },
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
         engine.windowSize(constraints.maxWidth, constraints.maxHeight)

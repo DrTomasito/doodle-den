@@ -47,6 +47,7 @@ internal fun KidDrawing(engine: KidEngine) {
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 BrushRail(engine, Modifier.align(Alignment.CenterStart))
+                ColoringBar(engine.coloring, Modifier.align(Alignment.CenterEnd)) // M2: a coloring picture's layers
             }
             Spacer(Modifier.height(10.dp))
             BottomColors(engine) { moreColors = true }

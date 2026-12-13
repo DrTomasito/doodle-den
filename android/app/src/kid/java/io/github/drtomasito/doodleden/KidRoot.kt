@@ -29,7 +29,8 @@ fun KidRoot(vm: CanvasViewModel) {
     // the kid settings of the pen and the fingers, once
     LaunchedEffect(engine) { engine.applyKidDefaults() }
     Box(Modifier.fillMaxSize()) {
-        if (engine.onCanvas) KidDrawing(engine) else KidHome(engine)
+        // M2: ColoringGate makes a new coloring picture's layers before the drawing shows
+        if (engine.onCanvas) ColoringGate(engine.coloring) { KidDrawing(engine) } else KidHome(engine)
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }

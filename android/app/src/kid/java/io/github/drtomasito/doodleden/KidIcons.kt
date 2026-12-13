@@ -24,6 +24,8 @@ enum class KidGlyph {
     PENCIL, MARKER, PAINT, CRAYON, PEN, SPRAY,
     WATERCOLOR, SPLATTER, AIRBRUSH, CHARCOAL, CHALK, OIL, BRUSH_PEN, SPARKLE, FLOWER,
     MORE_BRUSHES, EYE, EYE_HIDDEN,
+    // polish: the home screen's own pictures (a new drawing, a new flip book, a scanned drawing)
+    DRAWING, FLIP_BOOK, SCAN,
 }
 
 fun KidBrushIcon.glyph(): KidGlyph = when (this) {
@@ -247,6 +249,42 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
                     box(0.45f, 0.40f, 0.55f, 0.92f, Color(0xFFB7794B), 0.04f)
                     shape(poly(0.45f, 0.40f, 0.50f, 0.12f, 0.55f, 0.40f), color)
                 }
+            }
+        }
+        KidGlyph.DRAWING -> {
+            // a sheet of paper with a squiggle and a sun on it
+            box(0.20f, 0.12f, 0.80f, 0.88f, paint, 0.06f)
+            val wave = Path().apply {
+                moveTo(0.32f * w, 0.66f * h)
+                cubicTo(0.42f * w, 0.42f * h, 0.52f * w, 0.84f * h, 0.68f * w, 0.50f * h)
+            }
+            drawPath(wave, ink, style = thin)
+            drawCircle(ink, 0.07f * w, p(0.38f, 0.32f))
+        }
+        KidGlyph.FLIP_BOOK -> {
+            // a stack of pages fanned out, a ball flying across the top one
+            rotate(-14f, p(0.5f, 0.9f)) { box(0.22f, 0.18f, 0.74f, 0.86f, paint, 0.05f) }
+            rotate(-6f, p(0.5f, 0.9f)) { box(0.24f, 0.16f, 0.76f, 0.84f, paint, 0.05f) }
+            box(0.28f, 0.14f, 0.80f, 0.82f, paint, 0.05f)
+            drawCircle(ink, 0.08f * w, p(0.64f, 0.42f))
+            drawLine(ink, p(0.38f, 0.36f), p(0.50f, 0.36f), line * 0.8f, StrokeCap.Round)
+            drawLine(ink, p(0.36f, 0.48f), p(0.50f, 0.48f), line * 0.8f, StrokeCap.Round)
+        }
+        KidGlyph.SCAN -> {
+            // a sheet of paper inside the four corner marks of a scanner
+            box(0.30f, 0.24f, 0.70f, 0.76f, paint, 0.03f)
+            for ((x0, y0, x1) in listOf(Triple(0.38f, 0.40f, 0.62f), Triple(0.38f, 0.52f, 0.62f), Triple(0.38f, 0.64f, 0.54f))) {
+                drawLine(ink, p(x0, y0), p(x1, y0), line * 0.7f, StrokeCap.Round)
+            }
+            for ((cx, cy) in listOf(0.10f to 0.10f, 0.90f to 0.10f, 0.10f to 0.90f, 0.90f to 0.90f)) {
+                val dx = if (cx < 0.5f) 0.18f else -0.18f
+                val dy = if (cy < 0.5f) 0.18f else -0.18f
+                val corner = Path().apply {
+                    moveTo(cx * w, (cy + dy) * h)
+                    lineTo(cx * w, cy * h)
+                    lineTo((cx + dx) * w, cy * h)
+                }
+                drawPath(corner, ink, style = thin)
             }
         }
         KidGlyph.EYE, KidGlyph.EYE_HIDDEN -> {

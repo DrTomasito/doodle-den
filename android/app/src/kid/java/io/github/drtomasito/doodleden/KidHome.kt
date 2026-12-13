@@ -1,0 +1,212 @@
+package io.github.drtomasito.doodleden
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.artcraftandroid.procraft.gallery.Artwork
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A big way to start something on the home screen. Later milestones add more (a coloring picture, a flip book, a scan). */
+internal data class HomeAction(val label: String, val glyph: KidGlyph, val fill: Color, val onClick: () -> Unit)
+
+/** The home screen: the app's name, the ways to start, and every drawing so far. */
+@Composable
+internal fun KidHome(engine: KidEngine) {
+    val root = LocalView.current.rootView
+    var menuFor by remember { mutableStateOf<Artwork?>(null) }
+    var deleting by remember { mutableStateOf<Artwork?>(null) }
+    var grownUps by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { engine.refreshGallery() }
+    val actions = listOf(
+        HomeAction("New drawing", KidGlyph.NEW, Kid.Accent) {
+            // a canvas the size of the screen, lying down
+            val w = maxOf(root.width, root.height).coerceAtLeast(1)
+            val h = minOf(root.width, root.height).coerceAtLeast(1)
+            engine.newDrawing(w, h)
+        },
+    )
+    BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
+        engine.windowSize(constraints.maxWidth, constraints.maxHeight)
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 32.dp, vertical = 24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HomeTitle(engine.appLabel) { grownUps = true }
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    for (a in actions) {
+                        KidWideButton(a.label, a.glyph, a.fill, Color.White, height = 80.dp, paint = Color.White.copy(alpha = 0.25f), onClick = a.onClick)
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            val drawings = engine.drawings
+            if (drawings.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Tap New drawing to start!", color = Kid.Ink.copy(alpha = 0.6f), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(260.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                ) {
+                    items(drawings, key = { it.dir.path }) { a ->
+                        DrawingCard(a, engine.galleryVersion, open = { engine.open(a) }, more = { menuFor = a })
+                    }
+                }
+            }
+        }
+    }
+    menuFor?.let { a ->
+        DrawingMenu(
+            onCopy = {
+                menuFor = null
+                engine.duplicate(a)
+            },
+            onDelete = {
+                menuFor = null
+                deleting = a
+            },
+            onClose = { menuFor = null },
+        )
+    }
+    deleting?.let { a ->
+        DeleteQuestion(
+            onYes = {
+                deleting = null
+                engine.delete(a)
+            },
+            onNo = { deleting = null },
+        )
+    }
+    if (grownUps) GrownUpsPanel { grownUps = false }
+}
+
+/** The app's name; held down for two seconds, it opens the grown-ups' panel. */
+@Composable
+private fun HomeTitle(title: String, onHeld: () -> Unit) {
+    val held by rememberUpdatedState(onHeld)
+    Text(
+        title,
+        color = Kid.Ink,
+        fontSize = 40.sp,
+        fontWeight = FontWeight.ExtraBold,
+        maxLines = 1,
+        modifier = Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                val lifted = withTimeoutOrNull(GROWN_UPS_HOLD_MS) {
+                    waitForUpOrCancellation()
+                    true
+                }
+                if (lifted == null) held()
+            }
+        },
+    )
+}
+
+private const val GROWN_UPS_HOLD_MS = 2000L
+
+/** One drawing: its picture (tap to open, hold for more) and a ⋯ button for more. */
+@Composable
+private fun DrawingCard(a: Artwork, version: Int, open: () -> Unit, more: () -> Unit) {
+    val picture by produceState<ImageBitmap?>(null, a.dir.path, a.modified, version) {
+        value = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(a.thumbnail.path)?.asImageBitmap() }.getOrNull() }
+    }
+    val tap by rememberUpdatedState(open)
+    val hold by rememberUpdatedState(more)
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(24.dp)).background(Color.White)
+            .border(2.dp, Kid.Line, RoundedCornerShape(24.dp))
+            .pointerInput(Unit) { detectTapGestures(onTap = { tap() }, onLongPress = { hold() }) },
+        contentAlignment = Alignment.Center,
+    ) {
+        picture?.let { Image(it, contentDescription = "Drawing", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(8.dp).size(56.dp).clip(CircleShape).background(Kid.Bar)
+                .border(1.5.dp, Kid.Line, CircleShape).clickable(onClickLabel = "More", role = Role.Button, onClick = more),
+            contentAlignment = Alignment.Center,
+        ) {
+            KidIcon(KidGlyph.DOTS, Kid.Ink, Modifier.size(32.dp))
+        }
+    }
+}
+
+/** What can be done with a drawing: copy it, or delete it (asked first). */
+@Composable
+internal fun DrawingMenu(onCopy: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
+    KidSheet(onDismiss = onClose) {
+        Text("This drawing", color = Kid.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        KidWideButton("Make a copy", KidGlyph.COPY, Kid.Button, Kid.Ink, Modifier.width(300.dp), height = 72.dp, onClick = onCopy)
+        KidWideButton("Delete", KidGlyph.TRASH, Kid.Danger, Color.White, Modifier.width(300.dp), height = 72.dp, onClick = onDelete)
+        KidWideButton("Close", KidGlyph.CLOSE, Kid.Button, Kid.Ink, Modifier.width(300.dp), height = 72.dp, onClick = onClose)
+    }
+}
+
+/** For grown-ups: the pen test, and which build this is. */
+@Composable
+private fun GrownUpsPanel(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+    }
+    KidSheet(onDismiss = onClose) {
+        Text("For grown-ups", color = Kid.Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Version $version", color = Kid.Ink.copy(alpha = 0.7f), fontSize = 15.sp, textAlign = TextAlign.Center)
+        PenTestPanel()
+        KidWideButton("Done", KidGlyph.CLOSE, Kid.Button, Kid.Ink, Modifier.width(220.dp), onClick = onClose)
+    }
+}

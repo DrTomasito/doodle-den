@@ -257,7 +257,8 @@ internal class PenButtons {
  * Samsung's own actions for an S Pen on the glass with its side button held: its tablets give that
  * touch as these (211 to 214) in place of Android's down, up, move and cancel, so a view that goes
  * by Android's alone hears the button as the pen hovers and then no touch at all (the eraser shown
- * as chosen, and nothing erased). The action of Android's each stands for, or null for any other.
+ * as chosen, and nothing erased). The action of Android's each stands for, or null for any other:
+ * the activity makes them so as they arrive (`MainActivity.dispatchTouchEvent`).
  */
 internal fun samsungPenAction(action: Int): Int? = when (action) {
     211 -> MotionEvent.ACTION_DOWN

@@ -28,6 +28,7 @@ import io.github.artcraftandroid.procraft.canvas.keyFacts
 import io.github.artcraftandroid.procraft.canvas.keyToTell
 import io.github.artcraftandroid.procraft.canvas.penKeyButton
 import io.github.artcraftandroid.procraft.canvas.pointerKindOf
+import io.github.artcraftandroid.procraft.canvas.samsungPenAction
 import kotlinx.coroutines.launch
 import io.github.artcraftandroid.procraft.ui.AppRoot
 
@@ -276,6 +277,12 @@ class MainActivity : ComponentActivity() {
      * as they are.
      */
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean {
+        // a Samsung pen touching with its button held comes as actions of Samsung's own, which no
+        // view takes for a touch: made Android's here, before any view hears it ([samsungPenAction])
+        samsungPenAction(e.actionMasked)?.let { plain ->
+            if (plain == android.view.MotionEvent.ACTION_DOWN) AppLog.i("touch", "a pen's touch came as Samsung's own (action ${e.actionMasked}), its button held")
+            e.action = plain
+        }
         // (a mouse or a touchpad moving the pointer is no finger, though a touchpad's says it is)
         if (!vm.tapAssistance || pointerKindOf(e, 0) != io.github.artcraftandroid.procraft.core.PointerKind.FINGER) return super.dispatchTouchEvent(e)
         when (e.actionMasked) {

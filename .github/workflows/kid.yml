@@ -145,12 +145,17 @@ jobs:
         # after the APK is kept, so a build can be tried on a tablet whatever the tests say; without the
         # configuration cache, which Gradle at times fails to write for the test compile.
         # the kid edition's own tests (its logic, and its screens' pieces on Robolectric); the
-        # full app's own tests run in ProCraft's CI
+        # full app's own tests run in ProCraft's CI.
+        # tried once more if it fails: the screens' tests fetch an Android jar on their first run,
+        # and that download at times fails with nothing wrong in the code
         working-directory: android
         run: |
-          ./gradlew --no-daemon :app:testKidDebugUnitTest \
-            "-Pprocraft.abis=arm64-v8a" \
-            --tests "io.github.drtomasito.*"             --no-configuration-cache
+          kid_tests() {
+            ./gradlew --no-daemon :app:testKidDebugUnitTest \
+              "-Pprocraft.abis=arm64-v8a" \
+              --tests "io.github.drtomasito.*" --no-configuration-cache
+          }
+          kid_tests || { echo "::warning::the kid tests failed once; trying again"; sleep 20; kid_tests; }
 
       - name: Keep the test reports
         if: failure()

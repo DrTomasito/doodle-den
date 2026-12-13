@@ -2,6 +2,7 @@ package io.github.drtomasito.doodleden
 
 import android.content.Context
 import android.net.Uri
+import android.view.SurfaceHolder
 import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,8 +50,63 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     /** A drawing is being opened or made. */
     val opening: Boolean get() = vm.opening
 
-    /** The drawing view, on the engine's canvas. */
-    fun canvasView(context: Context): View = CanvasSurfaceView(context, vm)
+    /**
+     * The drawing view, on the engine's canvas. Its window's size told to the engine (the view's
+     * own callback, added first, runs first), the canvas is fitted again into the free area when
+     * that size changes (opened, the tablet turned).
+     */
+    fun canvasView(context: Context): View = CanvasSurfaceView(context, vm).also { view ->
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            private var width = 0
+            private var height = 0
+
+            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                if (width == this.width && height == this.height) {
+                    keepClear()
+                    return
+                }
+                this.width = width
+                this.height = height
+                refit(animated = false)
+            }
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) = Unit
+        })
+    }
+
+    // ---- where the canvas fits ----
+
+    private var fitInsets: FitInsets? = null
+
+    /**
+     * Fitting the canvas keeps clear of [insets] (window pixels) from now on. The engine's own
+     * setting (Fit Canvas Inside Interface) puts its values back as a drawing opens and as the
+     * app comes back, so they are told again then (see [keepClear]).
+     */
+    fun fitInside(insets: FitInsets) {
+        fitInsets = insets
+        keepClear()
+    }
+
+    /** The engine told again what fitting keeps clear of (cheap: nothing moves). */
+    fun keepClear() {
+        val i = fitInsets ?: return
+        runCatching { vm.session?.setFitInsets(i.left, i.top, i.right, i.bottom) }
+    }
+
+    /** The whole canvas fitted into the free area again: settling into place if [animated], else at once. */
+    fun refit(animated: Boolean) {
+        val s = vm.session ?: return
+        keepClear()
+        if (animated) {
+            vm.settleToFit()
+        } else {
+            runCatching { s.fitView() }
+            vm.refreshView()
+        }
+    }
 
     // ---- the home screen ----
 
@@ -113,7 +169,38 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     val erasing: Boolean get() = vm.tool == ToolKind.ERASE
 
-    fun erase() = vm.select(ToolKind.ERASE)
+    fun erase() {
+        if (vm.tool != ToolKind.ERASE) vm.select(ToolKind.ERASE)
+    }
+
+    /**
+     * The eraser made the kid one (see [KidBrushes.ERASER]): the Eraser button and the pen's side
+     * button both erase with the engine's eraser brush. Chosen with its starting size (about a
+     * fingertip) unless it is in use already, when the size the kid left it at stays. Then back
+     * to the tool there was.
+     */
+    private fun setUpEraser() {
+        val s = vm.session ?: return
+        val info = eraserBrush ?: return
+        val was = vm.tool
+        if (was != ToolKind.ERASE) vm.select(ToolKind.ERASE)
+        val now = vm.currentBrush
+        if (now == null || now.set != info.set || now.index != info.index) {
+            vm.chooseBrush(info)
+            runCatching {
+                val canvas = s.info()
+                val target = maxOf(canvas.width, canvas.height).toFloat() * KidBrushes.ERASER_SHARE
+                val slider = KidBrushes.sliderFor(target) { v ->
+                    s.setBrushSize(v)
+                    s.info().brushDiameter
+                }
+                vm.changeSize(slider)
+            }
+        }
+        // full strength (the kid has no opacity slider)
+        vm.changeOpacity(1f)
+        if (was != ToolKind.ERASE) vm.select(was)
+    }
 
     /** The brush size, 0..1 of the brush's own range. */
     val size: Float get() = vm.size.coerceIn(0f, 1f)
@@ -125,19 +212,35 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     private var resolvedFrom: List<BrushSetInfo>? = null
     private var resolved: List<Pair<KidBrush, BrushInfo?>> = emptyList()
+    private var resolvedEraser: BrushInfo? = null
 
-    /** The brush buttons, each with the library's brush behind it (none if it can't be found). */
+    private fun resolveAll() {
+        val sets = vm.brushSets
+        if (sets === resolvedFrom) return
+        val library = sets.map { set -> set.name to set.brushes.map { it.name } }
+        fun find(kb: KidBrush) = KidBrushes.resolve(kb, library)?.let { (si, bi) -> sets.getOrNull(si)?.brushes?.getOrNull(bi) }
+        resolved = KidBrushes.ALL.map { kb -> kb to find(kb) }
+        resolvedEraser = find(KidBrushes.ERASER)
+        resolvedFrom = sets
+    }
+
+    /** Every painting brush (the rail's, then the "More" tray's), each with the library's brush behind it (none if it can't be found). */
     val brushes: List<Pair<KidBrush, BrushInfo?>>
         get() {
-            val sets = vm.brushSets
-            if (sets !== resolvedFrom) {
-                val library = sets.map { set -> set.name to set.brushes.map { it.name } }
-                resolved = KidBrushes.ALL.map { kb ->
-                    kb to KidBrushes.resolve(kb, library)?.let { (si, bi) -> sets.getOrNull(si)?.brushes?.getOrNull(bi) }
-                }
-                resolvedFrom = sets
-            }
+            resolveAll()
             return resolved
+        }
+
+    /** The rail's brush buttons. */
+    val railBrushes: List<Pair<KidBrush, BrushInfo?>> get() = brushes.filter { (kb, _) -> !KidBrushes.inTray(kb.id) }
+
+    /** The "More" tray's brushes. */
+    val trayBrushes: List<Pair<KidBrush, BrushInfo?>> get() = brushes.filter { (kb, _) -> KidBrushes.inTray(kb.id) }
+
+    private val eraserBrush: BrushInfo?
+        get() {
+            resolveAll()
+            return resolvedEraser
         }
 
     /** The brush button painting now: none while erasing, or with a brush of none of the buttons. */
@@ -148,11 +251,18 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
             return brushes.firstOrNull { (_, b) -> b != null && b.set == now.set && b.index == now.index }?.first?.id
         }
 
+    /** The brush last chosen to paint with (kept while erasing): the "More" button shows it if it is one of the tray's. */
+    var paintBrushId by mutableStateOf<String?>(null)
+        private set
+
     /** Paints with [brush]'s library brush. */
     fun chooseBrush(brush: KidBrush) {
         val info = brushes.firstOrNull { it.first.id == brush.id }?.second
         if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
-        if (info != null) vm.chooseBrush(info)
+        if (info != null) {
+            vm.chooseBrush(info)
+            paintBrushId = brush.id
+        }
     }
 
     // ---- colour ----
@@ -165,6 +275,9 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     /** The paint colour, as sRGB 0xRRGGBB. */
     val color: Int get() = canvasToSrgb(vm.colorRgb())
+
+    /** The colour the swatches show as chosen: none while erasing (see [chosenSwatch]). */
+    val swatchColor: Int? get() = chosenSwatch(erasing, color)
 
     /** Paints in [srgb] (0xRRGGBB), the paint tool chosen if the eraser was; it goes first in the recent colours. */
     fun chooseColor(srgb: Int) {
@@ -238,14 +351,21 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     private fun revision(): ULong? = runCatching { vm.session?.info()?.revision }.getOrNull()
 
-    /** The drawing screen shows a drawing just opened: what it starts with. */
+    /**
+     * The drawing screen shows a drawing just opened: what it starts with. The kid eraser is set
+     * up; a new drawing starts with the default brush (the marker) in black.
+     */
     fun canvasOpened() {
         leavingAsked = false
         drewSinceOpen = false
         copiedRevision = revision()
+        runCatching { setUpEraser() }
         if (wantDefaultBrush) {
             wantDefaultBrush = false
             chooseBrush(KidBrushes.DEFAULT)
+            vm.setRgb(srgbToCanvas(KidPalette.first().first))
+        } else {
+            paintBrushId = currentBrushId
         }
     }
 

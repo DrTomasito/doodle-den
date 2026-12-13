@@ -88,6 +88,12 @@ internal fun sameColor(a: Int, b: Int): Boolean {
     return near(16) && near(8) && near(0)
 }
 
+/** The colour the swatches show as chosen: none while [erasing] (no swatch is), else [color]. */
+internal fun chosenSwatch(erasing: Boolean, color: Int): Int? = if (erasing) null else color
+
+/** Whether the swatch of [rgb] shows as chosen when [current] is (none: no swatch does). */
+internal fun swatchChosen(rgb: Int, current: Int?): Boolean = current != null && sameColor(rgb, current)
+
 /**
  * Takes every touch on it, so none goes through to the canvas under it. Being touched is enough for
  * that: nothing is consumed here, since a button inside gives its tap up when a move it is
@@ -121,6 +127,8 @@ internal fun KidToolButton(
     height: Dp = 76.dp,
     onClick: () -> Unit,
 ) {
+    // a longer label a little smaller, to fit the button
+    val labelSize = if (label.length > 8) 13.sp else 15.sp
     val fill = if (selected) Kid.Accent else Kid.Button
     val ink = if (selected) Color.White else Kid.Ink
     val isOn = selected
@@ -135,7 +143,7 @@ internal fun KidToolButton(
     ) {
         KidIcon(glyph, if (selected) Kid.Ink else ink, Modifier.size(height * 0.5f), paint)
         Spacer(Modifier.height(2.dp))
-        Text(label, color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
+        Text(label, color = ink, fontSize = labelSize, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
@@ -191,7 +199,7 @@ internal fun Swatch(rgb: Int, name: String, chosen: Boolean, size: Dp, onPick: (
 internal fun ColorBar(
     palette: List<Pair<Int, String>>,
     recent: List<Int>,
-    current: Int,
+    current: Int?,
     onPick: (Int) -> Unit,
     onMore: () -> Unit,
     swatch: Dp = 52.dp,
@@ -201,7 +209,7 @@ internal fun ColorBar(
     val gap = 8.dp
     val swatches = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-            for ((rgb, name) in palette) Swatch(rgb, name, sameColor(rgb, current), swatch, onPick)
+            for ((rgb, name) in palette) Swatch(rgb, name, swatchChosen(rgb, current), swatch, onPick)
         }
     }
     val rest = @Composable {
@@ -211,7 +219,7 @@ internal fun ColorBar(
             for (i in 0 until recentSlots) {
                 val rgb = recent.getOrNull(i)
                 if (rgb != null) {
-                    Swatch(rgb, "recent ${i + 1}", sameColor(rgb, current), small, onPick)
+                    Swatch(rgb, "recent ${i + 1}", swatchChosen(rgb, current), small, onPick)
                 } else {
                     Box(Modifier.size(small).border(2.dp, Kid.Ink.copy(alpha = 0.12f), CircleShape))
                 }
@@ -289,14 +297,14 @@ internal fun SizeControl(value: Float, dotWidth: Dp, color: Color, onChange: (Fl
 
 /** A question or a panel over everything: the screen dimmed behind a rounded card; Back or a tap outside closes it. */
 @Composable
-internal fun KidSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun KidSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, maxWidth: Dp = 560.dp, content: @Composable ColumnScope.() -> Unit) {
     BackHandler(onBack = onDismiss)
     Box(
         Modifier.fillMaxSize().background(Color(0x99000000)).clickable(onClickLabel = "Close", role = Role.Button, onClick = onDismiss),
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            modifier.widthIn(max = 560.dp).padding(24.dp).clip(RoundedCornerShape(32.dp)).background(Kid.Paper)
+            modifier.widthIn(max = maxWidth).padding(24.dp).clip(RoundedCornerShape(32.dp)).background(Kid.Paper)
                 .takesTouches().padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),

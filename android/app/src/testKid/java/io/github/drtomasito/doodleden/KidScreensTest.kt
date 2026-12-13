@@ -8,6 +8,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -85,6 +91,65 @@ class KidScreensTest {
         compose.onNodeWithText("Delete").performClick()
         compose.onNodeWithText("Close").performClick()
         assertEquals(listOf("copy", "delete", "close"), did)
+    }
+
+    @Test
+    fun whileErasingWhiteIsNotChosen() {
+        compose.setContent {
+            ColorBar(KidPalette, recent = listOf(0xFFFFFF), current = chosenSwatch(erasing = true, color = 0xFFFFFF), onPick = {}, onMore = {})
+        }
+        compose.onNodeWithContentDescription("Color white").assertIsNotSelected()
+        compose.onNodeWithContentDescription("Color recent 1").assertIsNotSelected()
+    }
+
+    /** A pen's tap (and most fingers') moves a few pixels between down and up: the button on a panel still takes it. */
+    @Test
+    fun aTapThatDriftsALittleStillPressesAButtonOnAPanel() {
+        var taps = 0
+        compose.setContent {
+            KidPanel { KidToolButton("Marker", KidGlyph.MARKER) { taps++ } }
+        }
+        compose.onNodeWithText("Marker").performTouchInput {
+            down(center)
+            moveBy(Offset(3f, 2f))
+            moveBy(Offset(2f, -4f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(1, taps)
+    }
+
+    @Test
+    fun theMoreTrayPicksABrushAndShowsTheOnePainting() {
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            MoreBrushes(
+                brushes = KidBrushes.MORE,
+                available = { it.id != "flowers" },
+                current = "chalk",
+                paint = Color.Red,
+                onPick = { picked += it.id },
+                onClose = { picked += "close" },
+            )
+        }
+        compose.onNodeWithText("Chalk").assertIsSelected()
+        compose.onNodeWithText("Watercolor").assertIsNotSelected()
+        compose.onNodeWithText("Watercolor").performClick()
+        // one the library lacks does nothing
+        compose.onNodeWithText("Flowers").performClick()
+        compose.onNodeWithText("Close").performClick()
+        assertEquals(listOf("watercolor", "close"), picked)
+    }
+
+    @Test
+    fun theEyeHidesThenShows() {
+        var trays by mutableStateOf(true)
+        compose.setContent { TraysButton(trays) { trays = !trays } }
+        compose.onNodeWithText("Hide").performClick()
+        compose.onNodeWithText("Show").assertExists()
+        compose.onNodeWithText("Show").performClick()
+        compose.onNodeWithText("Hide").assertExists()
+        assertEquals(true, trays)
     }
 
     @Test

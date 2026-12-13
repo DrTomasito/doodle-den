@@ -41,6 +41,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     val flip = KidFlipEngine(vm, app) // flip book: its frames, playing and movies (KidFlipEngine.kt)
 
+    val scan = KidScan(vm, app) // M4: scan a paper drawing into a coloring picture (KidScan.kt)
+
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
 

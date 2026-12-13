@@ -85,6 +85,8 @@ internal fun KidHome(engine: KidEngine) {
         HomeAction("New flip book", KidGlyph.NEW, FlipFill) {
             engine.flip.startNew { engine.newDrawing(maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1)) }
         },
+        // M4: scan a paper drawing into a coloring picture (KidScan.kt, ScanScreens.kt)
+        HomeAction("Scan a drawing", KidGlyph.PHOTO, ScanFill) { engine.scan.start(root.width, root.height) },
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
         engine.windowSize(constraints.maxWidth, constraints.maxHeight)

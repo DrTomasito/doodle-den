@@ -30,7 +30,9 @@ fun KidRoot(vm: CanvasViewModel) {
     LaunchedEffect(engine) { engine.applyKidDefaults() }
     Box(Modifier.fillMaxSize()) {
         // M2: ColoringGate makes a new coloring picture's layers before the drawing shows
-        if (engine.onCanvas) ColoringGate(engine.coloring) { KidDrawing(engine) } else KidHome(engine)
+        // M4: ScanGate makes a scanned picture's layers before the drawing shows
+        if (engine.onCanvas) ScanGate(engine.scan) { ColoringGate(engine.coloring) { KidDrawing(engine) } } else KidHome(engine)
+        ScanFlow(engine.scan) // M4: the scanner, the camera app and the scan's preview, over the home screen
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }

@@ -37,7 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -93,8 +94,10 @@ internal fun ScanFlow(scan: KidScan) {
         KidScan.Stage.READING -> KidBusy("Looking at your drawing…")
         KidScan.Stage.PREVIEW, KidScan.Stage.MAKING -> {
             LaunchedEffect(scan) { scan.followSliders() }
+            val shown = scan.preview
+            val lines = remember(shown) { shown?.let(::BitmapPainter) }
             ScanPreview(
-                lines = scan.preview,
+                lines = lines,
                 ratio = scan.ratio,
                 darker = scan.darker,
                 specks = scan.specks,
@@ -157,7 +160,7 @@ internal fun CantScanQuestion(onPhoto: () -> Unit, onClose: () -> Unit) {
  */
 @Composable
 internal fun ScanPreview(
-    lines: ImageBitmap?,
+    lines: Painter?,
     ratio: Float,
     darker: Float,
     specks: Float,
@@ -191,7 +194,7 @@ private val CONTROLS_WIDTH: Dp = 380.dp
 
 /** The lines over a checkered board, as large as fits in the space given. */
 @Composable
-private fun ScanPicture(lines: ImageBitmap?, ratio: Float, modifier: Modifier) {
+private fun ScanPicture(lines: Painter?, ratio: Float, modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(
             Modifier.aspectRatio(ratio.coerceIn(0.2f, 5f)).clip(RoundedCornerShape(16.dp)).border(2.dp, Kid.Line, RoundedCornerShape(16.dp)),

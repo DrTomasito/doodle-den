@@ -1,7 +1,9 @@
 package io.github.drtomasito.doodleden
 
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.centerLeft
 import androidx.compose.ui.test.centerRight
@@ -36,7 +38,7 @@ class ScanPreviewTest {
     private val darkers = mutableListOf<Float>()
     private val speckses = mutableListOf<Float>()
 
-    private fun show(lines: ImageBitmap?) {
+    private fun show(lines: Painter?) {
         compose.setContent {
             ScanPreview(
                 lines = lines,
@@ -54,7 +56,7 @@ class ScanPreviewTest {
 
     @Test
     fun itShowsHisLinesTheSlidersAndTheTwoButtons() {
-        show(ImageBitmap(40, 28))
+        show(ColorPainter(Color.Black))
         compose.onNodeWithContentDescription("Your lines").assertIsDisplayed()
         compose.onNodeWithText("Lighter / darker lines").assertIsDisplayed()
         compose.onNodeWithText("Clean up specks").assertIsDisplayed()
@@ -64,7 +66,7 @@ class ScanPreviewTest {
 
     @Test
     fun useItAndTryAgainDoWhatTheySay() {
-        show(ImageBitmap(40, 28))
+        show(ColorPainter(Color.Black))
         compose.onNodeWithText("Use it").performClick()
         assertEquals(1, uses)
         compose.onNodeWithText("Try again").performClick()
@@ -81,7 +83,7 @@ class ScanPreviewTest {
 
     @Test
     fun eachSliderMovesItsOwnSetting() {
-        show(ImageBitmap(40, 28))
+        show(ColorPainter(Color.Black))
         val sliders = compose.onAllNodesWithContentDescription("Size")
         // the first: lighter or darker lines, tapped at its dark end
         sliders[0].performTouchInput { click(centerRight) }

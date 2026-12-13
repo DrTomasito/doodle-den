@@ -161,18 +161,39 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     var stayInsideSwitch by mutableStateOf(true)
         private set
 
+    /** Stay inside tapped; while filling it leaves Fill and stays on (polish: see [ColoringRules.tapStayInside]). */
     fun toggleStayInside() {
-        stayInsideSwitch = !stayInsideSwitch
+        val wasFilling = filling
+        val next = ColoringRules.tapStayInside(wasFilling, stayInsideSwitch)
+        stayInsideSwitch = next.stayInside
+        if (wasFilling && !next.filling) backToBrush()
     }
 
     /** Fill is the tool: each tap on the canvas fills. */
     val filling: Boolean get() = vm.dropBand == DropBand.FILLING
 
-    /** Fill chosen: each tap fills its area, up to the Outline's lines, in the current colour, until a brush or the eraser is chosen. */
+    /** The brush button in use as Fill was chosen: painting goes back to it as Fill is left (polish). */
+    private var brushBeforeFill: String? = null
+
+    /**
+     * Fill chosen: each tap fills its area, up to the Outline's lines, in the current colour, until
+     * a brush, the eraser, Stay inside or Fill again is tapped (polish: Fill again goes back to the brush).
+     */
     fun fill() {
         if (!ColoringRules.fillOffered(picture?.current)) return
+        if (!ColoringRules.tapFill(filling, stayInsideSwitch).filling) return backToBrush()
+        brushBeforeFill = engine.currentBrushId
         if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
         vm.continueFilling()
+    }
+
+    /** Fill left, painting with the brush in use before it (else the layer's own brush). */
+    private fun backToBrush() {
+        val which = picture?.current
+        val id = brushBeforeFill ?: which?.let { toolOf(it).brushId }
+        brushBeforeFill = null
+        val brush = KidBrushes.byId(id)
+        if (brush != null) engine.chooseBrush(brush) else leaveFill()
     }
 
     /** Fill left (a brush or the eraser chosen). */

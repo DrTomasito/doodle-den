@@ -42,6 +42,9 @@ data class ColoringPicture(val outline: LayerFacts, val color: LayerFacts, val b
 /** The tool in use, as far as Stay inside is concerned. */
 enum class ColoringTool { BRUSH, ERASER, FILL }
 
+/** Whether Fill is the tool, and whether the Stay inside switch is on (polish). */
+data class FillState(val filling: Boolean, val stayInside: Boolean)
+
 /** A brush button and a colour (sRGB 0xRRGGBB) a layer paints with. */
 data class LayerTool(val brushId: String, val color: Int)
 
@@ -79,6 +82,22 @@ object ColoringRules {
 
     /** Whether the Stay inside switch shows. */
     fun stayInsideOffered(current: ColoringLayer?): Boolean = current == ColoringLayer.COLOR
+
+    // polish: Fill and Stay inside, tapped. Fill is left by tapping it again or Stay inside, and
+    // painting goes back to the brush in use before Fill.
+
+    /** Fill tapped: chosen, or left if it was the tool already (back to the brush). */
+    fun tapFill(filling: Boolean, stayInside: Boolean): FillState = FillState(filling = !filling, stayInside = stayInside)
+
+    /**
+     * Stay inside tapped: while filling, Fill is left (back to the brush) and the switch is on, as
+     * he wants to colour inside the lines (not turned off on that tap); else the switch turns over.
+     */
+    fun tapStayInside(filling: Boolean, stayInside: Boolean): FillState =
+        if (filling) FillState(filling = false, stayInside = true) else FillState(filling = false, stayInside = !stayInside)
+
+    /** Whether Stay inside shows as chosen: never while Fill is the tool (then Fill shows as chosen). */
+    fun stayInsideShownOn(filling: Boolean, stayInside: Boolean): Boolean = stayInside && !filling
 
     /** What each layer paints with until he changes it (kept for as long as the app runs). */
     fun defaultTool(which: ColoringLayer): LayerTool = when (which) {

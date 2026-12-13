@@ -166,7 +166,7 @@ internal fun ColoringPanel(
                     ColoringButton("Fill", selected = filling, width = 96.dp, onClick = onFill) { ink -> drawBucket(ink, paint) }
                 }
                 if (ColoringRules.stayInsideOffered(current)) {
-                    ColoringButton("Stay inside", selected = stayInside, width = 112.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                    ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 112.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
                 }
             }
         }
@@ -194,7 +194,7 @@ internal fun ColoringPanel(
             }
             if (ColoringRules.stayInsideOffered(current)) {
                 // on: filled with the accent, as a chosen tool is
-                ColoringButton("Stay inside", selected = stayInside, width = 194.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 194.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
             }
         }
     }

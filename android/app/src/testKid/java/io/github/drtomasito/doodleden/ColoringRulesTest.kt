@@ -137,4 +137,30 @@ class ColoringRulesTest {
         // without the bar, as before
         assertEquals(10f, KidFit.insets(2000f, 1000f, top, rail, null, 10f).right, 0.01f)
     }
+
+    // ---- polish: Fill and Stay inside tapped ----
+
+    @Test
+    fun fillTappedAgainLeavesFill() {
+        assertEquals(FillState(filling = true, stayInside = true), ColoringRules.tapFill(filling = false, stayInside = true))
+        assertEquals(FillState(filling = false, stayInside = true), ColoringRules.tapFill(filling = true, stayInside = true))
+        assertEquals(FillState(filling = false, stayInside = false), ColoringRules.tapFill(filling = true, stayInside = false))
+    }
+
+    @Test
+    fun stayInsideTappedWhileFillingLeavesFillAndStaysOn() {
+        assertEquals(FillState(filling = false, stayInside = true), ColoringRules.tapStayInside(filling = true, stayInside = true))
+        assertEquals(FillState(filling = false, stayInside = true), ColoringRules.tapStayInside(filling = true, stayInside = false))
+        // not filling: the switch turns over
+        assertEquals(FillState(filling = false, stayInside = false), ColoringRules.tapStayInside(filling = false, stayInside = true))
+        assertEquals(FillState(filling = false, stayInside = true), ColoringRules.tapStayInside(filling = false, stayInside = false))
+    }
+
+    @Test
+    fun whileFillingStayInsideNeverShowsAsTheToolInUse() {
+        assertFalse(ColoringRules.stayInsideShownOn(filling = true, stayInside = true))
+        assertFalse(ColoringRules.stayInsideShownOn(filling = true, stayInside = false))
+        assertTrue(ColoringRules.stayInsideShownOn(filling = false, stayInside = true))
+        assertFalse(ColoringRules.stayInsideShownOn(filling = false, stayInside = false))
+    }
 }

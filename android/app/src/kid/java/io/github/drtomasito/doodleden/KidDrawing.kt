@@ -27,30 +27,86 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.delay
 
-/** The drawing screen: the canvas, with the brushes on the left, the colours below and Home, Undo, Redo and Save above. */
+/**
+ * The drawing screen: the canvas, with the brushes on the left, the colours below and Home, Undo,
+ * Redo, the size, Save and Hide above. Hide puts away the brushes, the colours, the size and Save
+ * (for this drawing, until shown again), and the canvas grows into the room. The canvas is fitted
+ * into the room the bars leave free.
+ */
 @Composable
 internal fun KidDrawing(engine: KidEngine) {
     var moreColors by remember { mutableStateOf(false) }
-    BackHandler { if (moreColors) moreColors = false else engine.goHome() }
+    var moreBrushes by remember { mutableStateOf(false) }
+    // the trays shown (for this drawing: a drawing opens with them shown)
+    var trays by remember { mutableStateOf(true) }
+    BackHandler {
+        when {
+            moreColors -> moreColors = false
+            moreBrushes -> moreBrushes = false
+            else -> engine.goHome()
+        }
+    }
     LaunchedEffect(Unit) {
         engine.canvasOpened()
         snapshotFlow { engine.canUndo }.collect { if (it) engine.drew() }
     }
-    Box(Modifier.fillMaxSize().background(Kid.Surround)) {
+    // the app back in front: the engine's settings read again put its own fit back, so ours is told again
+    LifecycleResumeEffect(engine) {
+        engine.keepClear()
+        onPauseOrDispose { }
+    }
+
+    // where the screen and the bars are in the window (pixels); and what that leaves the canvas
+    var screen by remember { mutableStateOf<ScreenBox?>(null) }
+    var topBar by remember { mutableStateOf<ScreenBox?>(null) }
+    var rail by remember { mutableStateOf<ScreenBox?>(null) }
+    var coloringBar by remember { mutableStateOf<ScreenBox?>(null) } // M2
+    var bottom by remember { mutableStateOf<ScreenBox?>(null) }
+    val margin = with(LocalDensity.current) { 8.dp.toPx() }
+    val insets = screen?.let { s ->
+        // (each bar as the canvas view has it: from the screen's corner)
+        fun ScreenBox.onScreen() = ScreenBox(this.left - s.left, this.top - s.top, this.right - s.left, this.bottom - s.top)
+        val bar = topBar ?: return@let null
+        KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), bottom?.onScreen(), margin, right = coloringBar?.takeIf { trays && engine.coloring.picture != null }?.onScreen()) // M2: right
+    }
+    // fitted again as the room changes: the drawing opened, the trays hidden or shown, the tablet turned
+    var fittedWithTrays by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(insets) {
+        val now = insets ?: return@LaunchedEffect
+        // (the bars settle first: the room is read once they stay put)
+        delay(FIT_SETTLE_MS)
+        engine.fitInside(now)
+        engine.refit(animated = fittedWithTrays != null && fittedWithTrays != trays)
+        fittedWithTrays = trays
+    }
+
+    Box(Modifier.fillMaxSize().background(Kid.Surround).onGloballyPositioned { screen = windowBox(it) }) {
         AndroidView(factory = { engine.canvasView(it) }, modifier = Modifier.fillMaxSize())
+        KidFlipCanvasGuard(engine.flip) // flip book: a touch on the canvas while it plays stops it
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
-            TopBar(engine)
+            TopBar(engine, trays, onTrays = { trays = !trays }, modifier = Modifier.onGloballyPositioned { topBar = windowBox(it) })
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                BrushRail(engine, Modifier.align(Alignment.CenterStart))
-                ColoringBar(engine.coloring, Modifier.align(Alignment.CenterEnd)) // M2: a coloring picture's layers
+                if (trays) BrushRail(engine, onMore = { moreBrushes = true }, modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { rail = windowBox(it) })
+                // M2: a coloring picture's layers (nothing on a drawing), kept clear of like the rail
+                if (trays) ColoringBar(engine.coloring, Modifier.align(Alignment.CenterEnd).onGloballyPositioned { coloringBar = windowBox(it) })
             }
             Spacer(Modifier.height(10.dp))
-            BottomColors(engine) { moreColors = true }
+            // what is along the bottom (kept clear of as one): a flip book's strip of frames (shown
+            // with the trays hidden too), and the colours
+            Column(Modifier.fillMaxWidth().onGloballyPositioned { bottom = windowBox(it) }) {
+                KidFlipStrip(engine.flip) // flip book: its strip of frames (nothing on a drawing)
+                if (trays) BottomColors(engine, onMore = { moreColors = true })
+            }
         }
     }
     if (moreColors) {
@@ -62,14 +118,41 @@ internal fun KidDrawing(engine: KidEngine) {
             onClose = { moreColors = false },
         )
     }
+    if (moreBrushes) {
+        val specials = engine.trayBrushes
+        MoreBrushes(
+            brushes = specials.map { it.first },
+            available = { kb -> specials.firstOrNull { it.first.id == kb.id }?.second != null },
+            current = engine.currentBrushId,
+            paint = rgbColor(engine.color),
+            onPick = {
+                engine.chooseBrush(it)
+                moreBrushes = false
+            },
+            onClose = { moreBrushes = false },
+        )
+    }
+    KidFlipSheets(engine) // flip book: its panels, and Saving… while its movie is made
 }
 
-/** Home, Undo and Redo on the left; the brush size in the middle; Save to Photos on the right. */
+/** Where [it] is in the window, in pixels. */
+private fun windowBox(it: LayoutCoordinates): ScreenBox = it.boundsInWindow().let { r -> ScreenBox(r.left, r.top, r.right, r.bottom) }
+
+/** The rail's buttons' height: the five brushes, More and the eraser fit down a tablet lying down. */
+private val RAIL_BUTTON_HEIGHT = 66.dp
+
+/** How long the bars stay put before the canvas is fitted to the room they leave. */
+private const val FIT_SETTLE_MS = 60L
+
+/**
+ * Home, Undo and Redo on the left; the brush size in the middle; Save to Photos and Hide/Show on
+ * the right. With the trays hidden, only Home, Undo, Redo and Show.
+ */
 @Composable
-private fun TopBar(engine: KidEngine) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
     // narrow (a tablet held upright): a shorter Save, a shorter slider
     val wide = maxWidth >= 1000.dp
-    val sliderWidth = (maxWidth - 620.dp).coerceIn(180.dp, 420.dp)
+    val sliderWidth = (maxWidth - 720.dp).coerceIn(160.dp, 420.dp)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         KidPanel {
             KidToolButton("Home", KidGlyph.HOME, onClick = engine::goHome)
@@ -80,47 +163,60 @@ private fun TopBar(engine: KidEngine) = BoxWithConstraints(Modifier.fillMaxWidth
                 KidToolButton("Redo", KidGlyph.REDO, enabled = engine.canRedo, onClick = engine::redo)
             }
         }
-        KidPanel(Modifier.width(sliderWidth)) {
-            val density = LocalDensity.current
-            val brushWidth = remember(engine.size, engine.currentBrushId, engine.erasing) { engine.brushWidthOnScreen() }
-            val dot = with(density) { brushWidth.toDp() }
-            val fallback = (4f + engine.size * 44f).dp
-            SizeControl(
-                value = engine.size,
-                dotWidth = if (brushWidth > 0f) dot else fallback,
-                color = if (engine.erasing) Kid.Ink.copy(alpha = 0.25f) else rgbColor(engine.color),
-                onChange = engine::changeSize,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        if (trays) {
+            KidPanel(Modifier.width(sliderWidth)) {
+                val density = LocalDensity.current
+                val brushWidth = remember(engine.size, engine.currentBrushId, engine.erasing) { engine.brushWidthOnScreen() }
+                val dot = with(density) { brushWidth.toDp() }
+                val fallback = (4f + engine.size * 44f).dp
+                SizeControl(
+                    value = engine.size,
+                    dotWidth = if (brushWidth > 0f) dot else fallback,
+                    color = if (engine.erasing) Kid.Ink.copy(alpha = 0.25f) else rgbColor(engine.color),
+                    onChange = engine::changeSize,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         Spacer(Modifier.weight(1f))
+        if (trays) {
+            KidPanel {
+                KidWideButton(
+                    when {
+                        engine.savingPhoto -> "Saving…"
+                        wide -> "Save to Photos"
+                        else -> "Save"
+                    },
+                    KidGlyph.PHOTO,
+                    Kid.Accent,
+                    androidx.compose.ui.graphics.Color.White,
+                    enabled = !engine.savingPhoto,
+                    height = 76.dp,
+                    paint = rgbColor(engine.color),
+                    onClick = { if (engine.flip.isFlipBook) engine.flip.askSave() else engine.saveToPhotos() }, // flip book: a picture or a movie
+                )
+            }
+        }
         KidPanel {
-            KidWideButton(
-                when {
-                    engine.savingPhoto -> "Saving…"
-                    wide -> "Save to Photos"
-                    else -> "Save"
-                },
-                KidGlyph.PHOTO,
-                Kid.Accent,
-                androidx.compose.ui.graphics.Color.White,
-                enabled = !engine.savingPhoto,
-                height = 76.dp,
-                paint = rgbColor(engine.color),
-                onClick = engine::saveToPhotos,
-            )
+            TraysButton(trays, onTrays)
         }
     }
 }
 
-/** The brushes, then the eraser, top to bottom. */
+/** The eye: hides the trays (and shows the whole canvas), or shows them again. */
 @Composable
-private fun BrushRail(engine: KidEngine, modifier: Modifier) {
+internal fun TraysButton(trays: Boolean, onClick: () -> Unit) {
+    KidToolButton(if (trays) "Hide" else "Show", if (trays) KidGlyph.EYE_HIDDEN else KidGlyph.EYE, onClick = onClick)
+}
+
+/** The brushes, then More (the special brushes), then the eraser, top to bottom. */
+@Composable
+private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier) {
     val paint = rgbColor(engine.color)
     val current = engine.currentBrushId
     KidPanel(modifier) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((brush, info) in engine.brushes) {
+            for ((brush, info) in engine.railBrushes) {
                 KidToolButton(
                     brush.label,
                     brush.icon.glyph(),
@@ -128,11 +224,22 @@ private fun BrushRail(engine: KidEngine, modifier: Modifier) {
                     selected = current == brush.id,
                     enabled = info != null,
                     width = 88.dp,
-                    height = 72.dp,
+                    height = RAIL_BUTTON_HEIGHT,
                 ) { engine.chooseBrush(brush) }
             }
+            // More shows the tray's brush last painted with, filled while it paints
+            val special = KidBrushes.byId(engine.paintBrushId)?.takeIf { KidBrushes.inTray(it.id) }
+            KidToolButton(
+                special?.label ?: "More",
+                special?.icon?.glyph() ?: KidGlyph.MORE_BRUSHES,
+                paint = paint,
+                selected = special != null && current == special.id,
+                width = 88.dp,
+                height = RAIL_BUTTON_HEIGHT,
+                onClick = onMore,
+            )
             Box(Modifier.width(88.dp).height(2.dp).background(Kid.Line))
-            KidToolButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, width = 88.dp, height = 72.dp, onClick = engine::erase)
+            KidToolButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, width = 88.dp, height = RAIL_BUTTON_HEIGHT, onClick = engine::erase)
         }
     }
 }
@@ -149,7 +256,7 @@ private fun BottomColors(engine: KidEngine, onMore: () -> Unit) {
             ColorBar(
                 palette = KidPalette,
                 recent = engine.recentColors,
-                current = if (engine.erasing) -1 else engine.color,
+                current = engine.swatchColor,
                 onPick = engine::chooseColor,
                 onMore = onMore,
                 swatch = swatch,

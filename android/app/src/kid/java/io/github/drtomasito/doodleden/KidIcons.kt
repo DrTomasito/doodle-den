@@ -19,7 +19,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 // The kid edition's own little pictures, drawn in code: simple shapes, thick outlines.
 
 /** Every picture a kid button shows. */
-enum class KidGlyph { HOME, UNDO, REDO, PHOTO, ERASER, NEW, MORE_COLORS, DOTS, COPY, TRASH, CLOSE, PENCIL, MARKER, PAINT, CRAYON, PEN, SPRAY }
+enum class KidGlyph {
+    HOME, UNDO, REDO, PHOTO, ERASER, NEW, MORE_COLORS, DOTS, COPY, TRASH, CLOSE,
+    PENCIL, MARKER, PAINT, CRAYON, PEN, SPRAY,
+    WATERCOLOR, SPLATTER, AIRBRUSH, CHARCOAL, CHALK, OIL, BRUSH_PEN, SPARKLE, FLOWER,
+    MORE_BRUSHES, EYE, EYE_HIDDEN,
+}
 
 fun KidBrushIcon.glyph(): KidGlyph = when (this) {
     KidBrushIcon.PENCIL -> KidGlyph.PENCIL
@@ -28,6 +33,15 @@ fun KidBrushIcon.glyph(): KidGlyph = when (this) {
     KidBrushIcon.CRAYON -> KidGlyph.CRAYON
     KidBrushIcon.PEN -> KidGlyph.PEN
     KidBrushIcon.SPRAY -> KidGlyph.SPRAY
+    KidBrushIcon.WATERCOLOR -> KidGlyph.WATERCOLOR
+    KidBrushIcon.SPLATTER -> KidGlyph.SPLATTER
+    KidBrushIcon.AIRBRUSH -> KidGlyph.AIRBRUSH
+    KidBrushIcon.CHARCOAL -> KidGlyph.CHARCOAL
+    KidBrushIcon.CHALK -> KidGlyph.CHALK
+    KidBrushIcon.OIL -> KidGlyph.OIL
+    KidBrushIcon.BRUSH_PEN -> KidGlyph.BRUSH_PEN
+    KidBrushIcon.SPARKLE -> KidGlyph.SPARKLE
+    KidBrushIcon.FLOWER -> KidGlyph.FLOWER
 }
 
 /** [glyph] drawn in [ink], its coloured part (a brush's tip) in [paint]. */
@@ -147,6 +161,107 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
             for ((x, y, r) in listOf(Triple(0.66f, 0.14f, 0.045f), Triple(0.78f, 0.22f, 0.04f), Triple(0.88f, 0.12f, 0.035f), Triple(0.72f, 0.32f, 0.035f), Triple(0.86f, 0.34f, 0.03f), Triple(0.92f, 0.24f, 0.025f))) {
                 drawCircle(paint, r * w, p(x, y))
                 drawCircle(ink, r * w, p(x, y), style = Stroke(width = line * 0.35f))
+            }
+        }
+        KidGlyph.WATERCOLOR -> {
+            // a drop of paint over a soft puddle
+            drawOval(paint.copy(alpha = 0.35f), p(0.10f, 0.66f), Size(0.80f * w, 0.24f * h))
+            val drop = Path().apply {
+                moveTo(0.50f * w, 0.08f * h)
+                cubicTo(0.62f * w, 0.30f * h, 0.78f * w, 0.42f * h, 0.78f * w, 0.56f * h)
+                cubicTo(0.78f * w, 0.74f * h, 0.64f * w, 0.84f * h, 0.50f * w, 0.84f * h)
+                cubicTo(0.36f * w, 0.84f * h, 0.22f * w, 0.74f * h, 0.22f * w, 0.56f * h)
+                cubicTo(0.22f * w, 0.42f * h, 0.38f * w, 0.30f * h, 0.50f * w, 0.08f * h)
+                close()
+            }
+            shape(drop, paint.copy(alpha = 0.75f))
+            drawCircle(Color.White.copy(alpha = 0.8f), 0.06f * w, p(0.40f, 0.58f))
+        }
+        KidGlyph.SPLATTER -> {
+            drawCircle(paint, 0.22f * w, p(0.44f, 0.52f))
+            drawCircle(ink, 0.22f * w, p(0.44f, 0.52f), style = thin)
+            for ((x, y, r) in listOf(Triple(0.80f, 0.24f, 0.07f), Triple(0.84f, 0.62f, 0.06f), Triple(0.16f, 0.20f, 0.05f), Triple(0.58f, 0.12f, 0.045f), Triple(0.18f, 0.84f, 0.06f), Triple(0.66f, 0.88f, 0.04f))) {
+                drawCircle(paint, r * w, p(x, y))
+                drawCircle(ink, r * w, p(x, y), style = Stroke(width = line * 0.35f))
+            }
+        }
+        KidGlyph.AIRBRUSH -> {
+            // a soft cloud of colour
+            drawCircle(Brush.radialGradient(listOf(paint, paint.copy(alpha = 0f)), p(0.5f, 0.5f), 0.44f * w), 0.44f * w, p(0.5f, 0.5f))
+            drawCircle(ink.copy(alpha = 0.3f), 0.44f * w, p(0.5f, 0.5f), style = Stroke(width = line * 0.4f))
+        }
+        KidGlyph.CHARCOAL -> rotate(-45f) {
+            box(0.14f, 0.40f, 0.78f, 0.60f, Color(0xFF3A3A3A), 0.03f)
+            shape(poly(0.78f, 0.40f, 0.92f, 0.47f, 0.92f, 0.53f, 0.78f, 0.60f), paint)
+        }
+        KidGlyph.CHALK -> rotate(-30f) {
+            box(0.16f, 0.38f, 0.80f, 0.62f, paint, 0.10f)
+            drawLine(ink.copy(alpha = 0.4f), p(0.30f, 0.46f), p(0.62f, 0.46f), line * 0.6f, StrokeCap.Round)
+        }
+        KidGlyph.OIL -> rotate(-45f) {
+            // a squeezed paint tube
+            box(0.10f, 0.32f, 0.62f, 0.68f, Color.White, 0.06f)
+            drawRect(paint, p(0.22f, 0.38f), Size(0.30f * w, 0.24f * h))
+            box(0.62f, 0.42f, 0.74f, 0.58f, Metal, 0.02f)
+            drawCircle(paint, 0.09f * w, p(0.84f, 0.50f))
+            drawCircle(ink, 0.09f * w, p(0.84f, 0.50f), style = thin)
+        }
+        KidGlyph.BRUSH_PEN -> rotate(-45f) {
+            box(0.06f, 0.42f, 0.56f, 0.58f, Color(0xFF3B3F4A), 0.06f)
+            val tip = Path().apply {
+                moveTo(0.56f * w, 0.40f * h)
+                cubicTo(0.74f * w, 0.40f * h, 0.88f * w, 0.48f * h, 0.96f * w, 0.50f * h)
+                cubicTo(0.88f * w, 0.52f * h, 0.74f * w, 0.60f * h, 0.56f * w, 0.60f * h)
+                close()
+            }
+            shape(tip, paint)
+        }
+        KidGlyph.SPARKLE -> {
+            fun star(cx: Float, cy: Float, r: Float) = Path().apply {
+                moveTo(cx * w, (cy - r) * h)
+                quadraticTo(cx * w, cy * h, (cx + r) * w, cy * h)
+                quadraticTo(cx * w, cy * h, cx * w, (cy + r) * h)
+                quadraticTo(cx * w, cy * h, (cx - r) * w, cy * h)
+                quadraticTo(cx * w, cy * h, cx * w, (cy - r) * h)
+                close()
+            }
+            shape(star(0.42f, 0.56f, 0.36f), paint)
+            shape(star(0.80f, 0.22f, 0.16f), paint)
+            shape(star(0.82f, 0.80f, 0.10f), paint)
+        }
+        KidGlyph.FLOWER -> {
+            for (i in 0 until 6) {
+                val a = Math.toRadians(i * 60.0)
+                val x = 0.5f + 0.24f * kotlin.math.cos(a).toFloat()
+                val y = 0.5f + 0.24f * kotlin.math.sin(a).toFloat()
+                drawCircle(paint, 0.17f * w, p(x, y))
+                drawCircle(ink, 0.17f * w, p(x, y), style = thin)
+            }
+            drawCircle(Color(0xFFFFC233), 0.15f * w, p(0.5f, 0.5f))
+            drawCircle(ink, 0.15f * w, p(0.5f, 0.5f), style = thin)
+        }
+        KidGlyph.MORE_BRUSHES -> {
+            // three brush tips fanned out, with a plus
+            for ((angle, color) in listOf(-30f to Color(0xFFEF4444), 0f to Color(0xFF37B24D), 30f to Color(0xFF4DABF7))) {
+                rotate(angle, p(0.5f, 0.92f)) {
+                    box(0.45f, 0.40f, 0.55f, 0.92f, Color(0xFFB7794B), 0.04f)
+                    shape(poly(0.45f, 0.40f, 0.50f, 0.12f, 0.55f, 0.40f), color)
+                }
+            }
+        }
+        KidGlyph.EYE, KidGlyph.EYE_HIDDEN -> {
+            val eye = Path().apply {
+                moveTo(0.08f * w, 0.50f * h)
+                quadraticTo(0.50f * w, 0.08f * h, 0.92f * w, 0.50f * h)
+                quadraticTo(0.50f * w, 0.92f * h, 0.08f * w, 0.50f * h)
+                close()
+            }
+            shape(eye, Color.White)
+            drawCircle(Color(0xFF4DABF7), 0.16f * w, p(0.5f, 0.5f))
+            drawCircle(ink, 0.07f * w, p(0.5f, 0.5f))
+            if (glyph == KidGlyph.EYE_HIDDEN) {
+                drawLine(Color.White, p(0.16f, 0.16f), p(0.84f, 0.84f), line * 2.4f, StrokeCap.Round)
+                drawLine(ink, p(0.16f, 0.16f), p(0.84f, 0.84f), line * 1.2f, StrokeCap.Round)
             }
         }
     }

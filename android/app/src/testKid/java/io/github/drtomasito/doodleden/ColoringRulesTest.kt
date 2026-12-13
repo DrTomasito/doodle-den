@@ -125,4 +125,16 @@ class ColoringRulesTest {
         for (step in listOf(null, "select layer", "Brush stroke", "reference layer off")) assertFalse("$step", ColoringRules.isSetup(step))
         assertTrue(ColoringRules.MOST_STEPS_A_TAP >= 3)
     }
+
+    @Test
+    fun theCanvasFitsLeftOfTheColoringBar() {
+        val top = ScreenBox(0f, 0f, 2000f, 100f)
+        val rail = ScreenBox(0f, 100f, 120f, 900f)
+        val bar = ScreenBox(1760f, 200f, 2000f, 800f)
+        val fit = KidFit.insets(2000f, 1000f, top, rail, null, 10f, right = bar)
+        assertEquals(250f, fit.right, 0.01f)
+        assertEquals(130f, fit.left, 0.01f)
+        // without the bar, as before
+        assertEquals(10f, KidFit.insets(2000f, 1000f, top, rail, null, 10f).right, 0.01f)
+    }
 }

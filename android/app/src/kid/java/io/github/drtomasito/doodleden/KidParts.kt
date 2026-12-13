@@ -88,13 +88,14 @@ internal fun sameColor(a: Int, b: Int): Boolean {
     return near(16) && near(8) && near(0)
 }
 
-/** Takes every touch on it, so none goes through to the canvas under it. */
+/**
+ * Takes every touch on it, so none goes through to the canvas under it. Being touched is enough for
+ * that: nothing is consumed here, since a button inside gives its tap up when a move it is
+ * following is consumed (a pen's tap, and most fingers', moves a little between down and up).
+ */
 internal fun Modifier.takesTouches(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent()
-            event.changes.forEach { it.consume() }
-        }
+        while (true) awaitPointerEvent()
     }
 }
 

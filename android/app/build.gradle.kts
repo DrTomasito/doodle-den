@@ -202,6 +202,17 @@ android {
             versionCode = pocketVersionCode
             versionName = pocketVersion
         }
+        // The kid edition (Doodle Den): the same engine under its own app ID, name and icon, opening
+        // on the kid screens (src/kid). Its version is the build's (-Pkid.version, -Pkid.versionCode),
+        // and the name under its icon the build's too (-Pkid.appName), so each build installs over
+        // the last.
+        create("kid") {
+            dimension = "edition"
+            applicationId = "io.github.drtomasito.doodleden"
+            versionCode = providers.gradleProperty("kid.versionCode").orNull?.toIntOrNull() ?: 1
+            versionName = providers.gradleProperty("kid.version").orNull ?: "0.1.0-dev"
+            manifestPlaceholders["kidAppLabel"] = providers.gradleProperty("kid.appName").orNull?.takeIf { it.isNotBlank() } ?: "Doodle Den"
+        }
     }
     // the phone interface's screens (../pocket/android/ui), compiled here with the app rather than
     // as their module: that module compiles its own copies of the app's helpers and the core's

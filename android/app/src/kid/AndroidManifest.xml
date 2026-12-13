@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The kid edition: its own name, no internet, and none of the full app's ways in but its icon. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- kid safety: the app goes online for nothing, and can't -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
+
+    <application
+        android:label="${kidAppLabel}"
+        tools:replace="android:label">
+
+        <!-- only the launcher's way in: no files opened with it or shared to it -->
+        <activity
+            android:name="io.github.artcraftandroid.procraft.MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustNothing"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- the full app's settings page and home screen widget are not the kid edition's -->
+        <activity
+            android:name="io.github.artcraftandroid.procraft.SettingsActivity"
+            tools:node="remove" />
+        <receiver
+            android:name="io.github.artcraftandroid.procraft.gallery.RecentArtworkWidget"
+            tools:node="remove" />
+    </application>
+</manifest>

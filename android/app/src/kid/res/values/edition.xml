@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the kid edition: the name its own screens fall back on (the one under its icon is the build's) -->
+    <string name="app_name">Doodle Den</string>
+    <color name="kid_launcher_background">#FFD84A</color>
+</resources>

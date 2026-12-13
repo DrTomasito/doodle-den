@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original work for the kid edition: a pen squiggle and three paint dots, inside the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M31,58C36,36 46,36 50,52C54,68 64,68 68,48C70,40 74,36 78,37"
+        android:strokeColor="#2F6FDE"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+    <path
+        android:fillColor="#FF5A5F"
+        android:pathData="M38,72a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z" />
+    <path
+        android:fillColor="#2BB673"
+        android:pathData="M54,75a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z" />
+    <path
+        android:fillColor="#8A5CF6"
+        android:pathData="M70,72a5,5 0,1 1,0 10a5,5 0,1 1,0 -10z" />
+</vector>

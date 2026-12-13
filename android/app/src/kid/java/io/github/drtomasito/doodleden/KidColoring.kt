@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.viewModelScope
 import io.github.artcraftandroid.procraft.AppLog
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel.DropBand
@@ -13,6 +15,8 @@ import io.github.artcraftandroid.procraft.core.PluginControl
 import io.github.artcraftandroid.procraft.core.PluginInfo
 import io.github.artcraftandroid.procraft.core.PluginSlider
 import io.github.artcraftandroid.procraft.core.ToolKind
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Milestone 2, smart coloring, on the engine: making a coloring picture, its three layer buttons,
@@ -53,6 +57,12 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         if (vm.opening || vm.session != null) return
         engine.newDrawing(width, height)
         setupPending = vm.opening
+        if (!setupPending) return
+        // made, or not: a drawing that didn't open leaves nothing waiting (for the next one opened)
+        vm.viewModelScope.launch {
+            snapshotFlow { vm.opening }.first { !it }
+            if (vm.session == null) setupPending = false
+        }
     }
 
     /**

@@ -73,7 +73,7 @@ internal fun KidDrawing(engine: KidEngine) {
     val margin = with(LocalDensity.current) { 8.dp.toPx() }
     val insets = screen?.let { s ->
         // (each bar as the canvas view has it: from the screen's corner)
-        fun ScreenBox.onScreen() = ScreenBox(left - s.left, top - s.top, right - s.left, bottom - s.top)
+        fun ScreenBox.onScreen() = ScreenBox(this.left - s.left, this.top - s.top, this.right - s.left, this.bottom - s.top)
         val bar = topBar ?: return@let null
         KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), bottom?.onScreen(), margin)
     }

@@ -1,4 +1,4 @@
-//! Stay Inside: with it on, a paint stroke keeps to the region of the reference layer it starts in
+//! Stay Inside: with it on, a paint stroke (and the eraser's) keeps to the region of the reference layer it starts in
 //! (what a colour dropped there would fill), whatever brush paints it, its texture and pressure as
 //! they are. The region is the canvas's selection while the stroke is open, set with no undo step
 //! and put back as the stroke ends: the selection the session knows of stays as it was, and
@@ -73,9 +73,15 @@ impl StayInside {
     }
 }
 
+/// Whether a stroke of `tool` keeps to its region with Stay Inside on: paint, and the eraser too
+/// (rubbing out in one shape leaves the colour of the shape beside it), not the smudge.
+fn kept_inside(tool: ToolKind) -> bool {
+    matches!(tool, ToolKind::Paint | ToolKind::Erase)
+}
+
 impl State {
     /// A stroke of `tool` begins on `layer` with `samples` (window pixels), nothing of it drawn
-    /// yet: with Stay Inside on, a paint stroke's region (see [`region_at`]) under its first point,
+    /// yet: with Stay Inside on, a paint or eraser stroke's region (see [`region_at`]) under its first point,
     /// within what is selected, is the canvas's selection until [`State::stay_inside_end`]. The
     /// stroke goes where it will, as with Stay Inside off, where there is nothing to keep to: no
     /// reference layer shown other than `layer`, a first point off the canvas or on a line, a
@@ -83,7 +89,7 @@ impl State {
     pub(crate) fn stay_inside_begin(&mut self, tool: ToolKind, layer: LayerId, samples: &[PenSample]) {
         // (a region left by a stroke before: none, as every end of a stroke gives it up)
         self.stay_inside_end();
-        if !self.stay_inside.on || tool != ToolKind::Paint || self.pad_strokes.is_some() {
+        if !self.stay_inside.on || !kept_inside(tool) || self.pad_strokes.is_some() {
             return;
         }
         if self.plugin_layer_kind(layer).is_some() {
@@ -305,6 +311,13 @@ mod tests {
         let stay = StayInside::default();
         assert!(!stay.on);
         assert!(!stay.confines());
+    }
+
+    #[test]
+    fn paint_and_the_eraser_keep_inside_and_the_smudge_goes_where_it_will() {
+        assert!(kept_inside(ToolKind::Paint));
+        assert!(kept_inside(ToolKind::Erase));
+        assert!(!kept_inside(ToolKind::Smudge));
     }
 
     #[test]

@@ -73,9 +73,12 @@ object ColoringRules {
     /** What tapping [which]'s button does: Outline unlocks itself; Color and Background lock it, so it can't be changed by accident. */
     fun plan(which: ColoringLayer): LayerPlan = LayerPlan(which, lockOutline = which != ColoringLayer.OUTLINE)
 
-    /** Whether the Stay inside brush is on: only painting with a brush on the Color layer, with its switch on. */
+    /**
+     * Whether Stay inside is on: painting with a brush on the Color layer, or rubbing out there (the
+     * eraser stays in the shape it starts in too, so the colour beside it is left alone), with its switch on.
+     */
     fun stayInside(current: ColoringLayer?, switchOn: Boolean, tool: ColoringTool): Boolean =
-        current == ColoringLayer.COLOR && switchOn && tool == ColoringTool.BRUSH
+        current == ColoringLayer.COLOR && switchOn && (tool == ColoringTool.BRUSH || tool == ColoringTool.ERASER)
 
     /** Whether the Fill button shows: on Color and Background (the Outline is what fills stop at). */
     fun fillOffered(current: ColoringLayer?): Boolean = current == ColoringLayer.COLOR || current == ColoringLayer.BACKGROUND

@@ -9823,6 +9823,17 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
     var dropThreshold by mutableFloatStateOf(transformPrefs.getFloat(DROP_THRESHOLD, 0.5f))
         private set
 
+    /**
+     * A threshold every fill uses, whatever a fill's drag would slide it to (the kid edition: a
+     * child's tap drags, and a threshold slid high floods the page with every fill from then on);
+     * null (the full app): slid by a drag, and kept from one fill to the next.
+     */
+    var fixedDropThreshold: Float? = null
+        set(value) {
+            field = value?.coerceIn(0f, 1f)
+            field?.let { dropThreshold = it }
+        }
+
     /** Whether the threshold is being slid: its row shows under the band. */
     var dropSliding by mutableStateOf(false)
         private set
@@ -10066,6 +10077,8 @@ class CanvasViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The fill under way redone with [threshold], which is kept for the next. */
     fun pourThreshold(threshold: Float) {
+        // (a threshold fixed from outside: a fill's drag slides nothing)
+        if (fixedDropThreshold != null) return
         val s = session ?: return
         val t = threshold.coerceIn(0f, 1f)
         dropThreshold = t

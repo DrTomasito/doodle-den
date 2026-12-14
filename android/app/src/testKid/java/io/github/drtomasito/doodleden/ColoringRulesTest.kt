@@ -71,12 +71,12 @@ class ColoringRulesTest {
     }
 
     @Test
-    fun stayInsideIsOnOnlyForABrushOnColorWithItsSwitchOn() {
+    fun stayInsideIsOnForABrushOrTheEraserOnColorWithItsSwitchOn() {
         val layers = ColoringLayer.entries + listOf(null)
         for (layer in layers) {
             for (switchOn in listOf(true, false)) {
                 for (tool in ColoringTool.entries) {
-                    val want = layer == ColoringLayer.COLOR && switchOn && tool == ColoringTool.BRUSH
+                    val want = layer == ColoringLayer.COLOR && switchOn && (tool == ColoringTool.BRUSH || tool == ColoringTool.ERASER)
                     assertEquals("$layer, switch $switchOn, $tool", want, ColoringRules.stayInside(layer, switchOn, tool))
                 }
             }

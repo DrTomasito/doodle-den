@@ -364,9 +364,9 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     companion object {
         private const val TAG = "kid-coloring"
         private const val PREFS = "kid"
-        private const val GAP_SET = "coloring_gap_v2"
+        private const val GAP_SET = "coloring_gap_v3"
         private const val COLOUR_TOOLS = "io.github.artcraftandroid.colour-tools"
         private const val GAP_KEY = "fill_gap"
-        private const val GAP_PX = 14f
+        private const val GAP_PX = 20f
     }
 }

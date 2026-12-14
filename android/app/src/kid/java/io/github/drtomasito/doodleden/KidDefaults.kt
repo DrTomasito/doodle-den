@@ -45,7 +45,17 @@ object KidDefaults {
     /** Raised when [PRESSURE_CURVE] changes, so an installed app takes the new curve. */
     private const val PRESSURE_APPLIED = "pressure_v1"
 
+    /**
+     * The threshold every tap fill uses (ProCraft's own starting one, and the one the Stay inside
+     * brush finds its shape with, so a fill and a stroke agree). ProCraft lets a fill's drag slide
+     * it and keeps what it was slid to: a child's tap that drags would flood the page with every
+     * fill from then on, so here it never changes.
+     */
+    internal const val FILL_THRESHOLD = 0.5f
+
     fun applyOnce(context: Context, vm: CanvasViewModel) {
+        // (each start, not once: it is no saved setting)
+        vm.fixedDropThreshold = FILL_THRESHOLD
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(PRESSURE_APPLIED, false)) {
             vm.changeInput(curve = PRESSURE_CURVE.map { (x, y) -> Offset(x, y) })

@@ -189,3 +189,53 @@ jobs:
       - name: Remove the release key
         if: always()
         run: rm -f "$RUNNER_TEMP/release.p12"
+
+  # Polish round 2: the start-up check. The APK just built, on an Android emulator: installed,
+  # started, and each kid screen opened as a child would (.github/kid/smoke.py), a screenshot of
+  # each kept (kid-screens). Fails if the app crashes or stops responding. After the build job, so
+  # the APK is there as soon as before. The emulator is an x86_64 one (the runners have no ARM
+  # emulator that runs at speed); the APK is for ARM only, and runs on it through the emulator's
+  # own ARM translation.
+  screens:
+    name: Start-up check (emulator)
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: kid-apk
+          path: dist
+
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Open every screen
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          ram-size: 4096M
+          disk-size: 6000M
+          force-avd-creation: true
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
+          script: python3 .github/kid/smoke.py dist kid-screens
+
+      - name: Keep the screenshots and the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kid-screens
+          path: kid-screens/
+          if-no-files-found: ignore

@@ -1,0 +1,7 @@
+What the kid edition adds
+
+To scan a drawing on paper, the kid edition uses Google's ML Kit Document Scanner (com.google.android.gms:play-services-mlkit-document-scanner, with the Google Play services libraries it brings with it). It is not open source. It is used under Google's ML Kit Terms of Service (https://developers.google.com/ml-kit/terms). Google Play services downloads and runs the scanner on the tablet the first time it is used.
+
+The kid edition's own screens are part of the same source code as the rest of the app, under the same licence files (MIT OR Apache-2.0).
+
+What ProCraft is made with

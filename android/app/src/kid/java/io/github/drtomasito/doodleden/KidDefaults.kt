@@ -54,6 +54,7 @@ object KidDefaults {
     internal const val FILL_THRESHOLD = 0.5f
 
     fun applyOnce(context: Context, vm: CanvasViewModel) {
+        SafeStart.answer(context, vm) // polish 2 (B18): ProCraft's safe mode question, which the kid screens don't show
         // (each start, not once: it is no saved setting)
         vm.fixedDropThreshold = FILL_THRESHOLD
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

@@ -12421,6 +12421,57 @@ fn layers_export_as_animations() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A GIF saved in an order of its own (a ping-pong, forward then back) shows the frames in it, a
+/// frame listed again shown again; ProCraft's own export keeps the order they play in.
+#[test]
+fn a_gif_saved_in_an_order_shows_its_frames_in_it() {
+    let Some(s) = session(40, 40) else { return };
+    s.set_brush_size(0.6);
+    s.set_color(1.0, 0.0, 0.0);
+    s.stroke_begin(PointerKind::Finger, vec![sample(20.0, 15.0, 0.0)]);
+    s.stroke_end(vec![]);
+    s.add_layer();
+    s.set_color(0.0, 0.0, 1.0);
+    s.stroke_begin(PointerKind::Finger, vec![sample(10.0, 10.0, 0.0)]);
+    s.stroke_end(vec![]);
+    s.add_layer();
+    s.set_color(0.0, 1.0, 0.0);
+    s.stroke_begin(PointerKind::Finger, vec![sample(30.0, 30.0, 0.0)]);
+    s.stroke_end(vec![]);
+    assert_eq!(s.animation_frame_count(), 3);
+    let dir = std::env::temp_dir().join(format!("procraft-gif-order-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let read = |name: &str| {
+        let mut frames: Vec<Vec<u8>> = Vec::new();
+        procraft_engine::gif::frames(&std::fs::read(dir.join(name)).unwrap(), |canvas, _| {
+            frames.push(canvas.to_vec());
+            true
+        });
+        frames
+    };
+    let red = |f: &Vec<u8>| f.chunks(4).any(|p| p[0] > 200 && p[1] < 50 && p[2] < 50);
+    let blue = |f: &Vec<u8>| f.chunks(4).any(|p| p[2] > 200 && p[0] < 50 && p[1] < 50);
+    let green = |f: &Vec<u8>| f.chunks(4).any(|p| p[1] > 200 && p[0] < 50 && p[2] < 50);
+    // forward then back, the ends not shown twice: red, blue, green, blue
+    s.export_gif_in_order(path("pp.gif"), 0, 12.0, false, false, false, vec![0, 1, 2, 1]).unwrap();
+    let pp = read("pp.gif");
+    assert_eq!(pp.len(), 4);
+    assert!(red(&pp[0]) && blue(&pp[1]) && green(&pp[2]) && blue(&pp[3]));
+    assert!(!red(&pp[3]) && !green(&pp[3]));
+    // a frame held shows as often as it is listed; past the frames is left out
+    s.export_gif_in_order(path("held.gif"), 0, 12.0, false, false, false, vec![0, 0, 0, 2, 7]).unwrap();
+    let held = read("held.gif");
+    assert_eq!(held.len(), 4);
+    assert!(red(&held[2]) && green(&held[3]));
+    // nothing to show: an error, as an animation with no frames
+    assert!(s.export_gif_in_order(path("none.gif"), 0, 12.0, false, false, false, vec![9]).is_err());
+    // ProCraft's own export: forward only, as before
+    s.export_gif(path("plain.gif"), 0, 12.0, false, false, false).unwrap();
+    assert_eq!(read("plain.gif").len(), 3);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// An onion skin's colour takes the place of its frame's own, as covering as they were (as the
 /// reference shows it: a red one turns a blue stroke red, not the magenta a screen gives); black,
 /// the colours' start, leaves the frame in its own colours.

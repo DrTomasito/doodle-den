@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -68,6 +69,7 @@ internal fun KidHome(engine: KidEngine) {
     var menuFor by remember { mutableStateOf<Artwork?>(null) }
     var deleting by remember { mutableStateOf<Artwork?>(null) }
     var grownUps by remember { mutableStateOf(false) }
+    var credits by remember { mutableStateOf(false) } // polish 2: the credits screen (KidCredits.kt)
     LaunchedEffect(Unit) { engine.refreshGallery() }
     val actions = listOf(
         HomeAction("New drawing", KidGlyph.DRAWING, Kid.Accent) {
@@ -139,7 +141,9 @@ internal fun KidHome(engine: KidEngine) {
             onNo = { deleting = null },
         )
     }
-    if (grownUps) GrownUpsPanel { grownUps = false }
+    if (grownUps) GrownUpsPanel(onCredits = { grownUps = false; credits = true }) { grownUps = false }
+    // polish 2: Back goes back to the grown-ups' panel
+    if (credits) KidCredits(engine.appLabel) { credits = false; grownUps = true }
 }
 
 /** The app's name; held down for two seconds, it opens the grown-ups' panel. */
@@ -173,6 +177,8 @@ private fun DrawingCard(a: Artwork, version: Int, open: () -> Unit, more: () -> 
     val picture by produceState<ImageBitmap?>(null, a.dir.path, a.modified, version) {
         value = withContext(Dispatchers.IO) {
             runCatching {
+                // polish 2 (B14): none yet (never saved with a picture): a plain card, nothing logged
+                if (!a.thumbnail.isFile) return@runCatching null
                 BitmapFactory.decodeFile(a.thumbnail.path)?.let { b ->
                     // kept turned as the drawing shows (as the full app's gallery has it); one that
                     // isn't (lying the other way from how the drawing shows) turned here
@@ -225,9 +231,9 @@ internal fun DrawingMenu(onCopy: () -> Unit, onDelete: () -> Unit, onClose: () -
     }
 }
 
-/** For grown-ups: the pen test, and which build this is. */
+/** For grown-ups: the pen test, which build this is, and the credits. */
 @Composable
-private fun GrownUpsPanel(onClose: () -> Unit) {
+private fun GrownUpsPanel(onCredits: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
@@ -236,6 +242,10 @@ private fun GrownUpsPanel(onClose: () -> Unit) {
         Text("For grown-ups", color = Kid.Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Version $version", color = Kid.Ink.copy(alpha = 0.7f), fontSize = 15.sp, textAlign = TextAlign.Center)
         PenTestPanel()
-        KidWideButton("Done", KidGlyph.CLOSE, Kid.Button, Kid.Ink, Modifier.width(220.dp), onClick = onClose)
+        // polish 2: Credits and licences beside Done (a row, so the panel is no taller)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            KidWideButton("Credits and licences", null, Kid.Button, Kid.Ink, onClick = onCredits)
+            KidWideButton("Done", KidGlyph.CLOSE, Kid.Button, Kid.Ink, Modifier.width(160.dp), onClick = onClose)
+        }
     }
 }

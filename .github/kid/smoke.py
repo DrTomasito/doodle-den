@@ -12,6 +12,8 @@ own Back button). A screenshot of each screen goes into the screenshots folder, 
 
 The live canvas comes out black or blank in the emulator's screenshots (its software graphics),
 though what is drawn is there: the home screen's cards, read from the saved drawings, show it.
+Each drawing screen is given time for the engine's canvas to be made (the log says when) before
+a stroke is sent: the emulator takes some 20 s over the first, and a stroke before it is lost.
 
 Fails (exit 1) if the app crashes, shows "isn't responding", or its home screen never shows. A
 screen that can't be reached is a warning: its screenshot shows what there was instead. A blank
@@ -176,14 +178,30 @@ def stroke(x1: int, y1: int, x2: int, y2: int) -> None:
 
 def drawn_stroke(x1: int, y1: int, x2: int, y2: int, what: str) -> None:
     """A pen stroke that should make an undo step: drawn again once if Undo stays greyed (the first
-    canvas after a start can take a moment on the emulator); a warning if it never does."""
+    canvas after a start can take a moment on the emulator); a warning if it never does, or if Undo
+    can't be read at all (uiautomator gives up on a busy screen: that is no proof of a stroke)."""
     for _ in range(2):
         stroke(x1, y1, x2, y2)
-        undo = find("Undo", nodes())
-        if undo is None or undo.enabled:
+        undo = wait_for("Undo", 30)
+        if undo is None:
+            warnings.append(f"{what}: Undo couldn't be read after the pen stroke")
+            return
+        if undo.enabled:
             return
         time.sleep(5)
     warnings.append(f"{what}: the pen stroke made no undo step")
+
+
+def device_seconds() -> str:
+    """The emulator's clock, as logcat's -T takes it (seconds since 1970)."""
+    return (shell("date", "+%s").strip() or "0") + ".000"
+
+
+def canvas_shown_since(since: str) -> bool:
+    """Whether the engine has said a canvas's display draws (once for each canvas opened) since then."""
+    # (only the engine's own lines: adbd logs this very command, words and all)
+    said = shell(f"logcat -d -T {since} -s procraft:I | grep -c \"display draws her[e]\"", timeout=30)
+    return said.strip().isdigit() and int(said.strip()) > 0
 
 
 def screen_size() -> tuple[int, int]:
@@ -212,6 +230,7 @@ def go_home() -> bool:
 
 
 def open_new(label: str) -> bool:
+    since = device_seconds()
     if not tap(label, 30):
         return False
     # (tapped again once if nothing opens: a tap can be lost on a busy emulator)
@@ -219,6 +238,13 @@ def open_new(label: str) -> bool:
         warnings.append(f"\"{label}\" didn't open its drawing screen")
         shot("not-opened")
         return False
+    # the engine's canvas made and drawing: the first after a start takes the emulator some 20 s
+    # (its pipelines are built in software), and a stroke sent before then is lost
+    until = time.time() + 90
+    while not canvas_shown_since(since) and time.time() < until and app_running():
+        time.sleep(2)
+    if not canvas_shown_since(since):
+        warnings.append(f"\"{label}\": the engine's canvas wasn't ready after 90 s")
     # the canvas fitted, the bars settled
     time.sleep(4)
     return True

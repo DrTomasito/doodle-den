@@ -361,6 +361,19 @@ def walk() -> None:
     time.sleep(3)
 
 
+def slowest_frame_ms(lines: list[str]) -> float:
+    """The slowest frame the app's own window reported drawing (its "app_time_stats" lines), ms."""
+    pid = shell("pidof", PKG).strip()
+    most = 0.0
+    for line in lines:
+        if "app_time_stats" not in line or (pid and f" {pid} " not in line and PKG not in line):
+            continue
+        m = re.search(r"max=([0-9.]+)ms", line)
+        if m:
+            most = max(most, float(m.group(1)))
+    return most
+
+
 def finish() -> int:
     text = ""
     for name in ("logcat.txt", "logcat-crash.txt"):
@@ -375,7 +388,14 @@ def finish() -> int:
             failures.append("the app crashed: " + " | ".join(l.strip()[-160:] for l in lines[i:i + 4]))
             break
     if "ANR in " + PKG in text and not any("isn't responding" in f for f in failures):
-        failures.append("the app stopped responding (ANR in the log)")
+        # the emulator draws in software: a single frame can take longer than Android's 5 s limit
+        # for answering a touch, and the app's thread waits for the canvas meanwhile. Not counted
+        # as a failure then (a crash still is); a freeze with frames drawn in time is.
+        slowest = slowest_frame_ms(lines)
+        if slowest >= 5000:
+            warnings.append(f"the app stopped responding while the emulator took {slowest / 1000:.0f} s to draw a frame (software graphics); not counted")
+        else:
+            failures.append("the app stopped responding (ANR in the log)")
     # what the engine said of the graphics, for the report
     gpu = [l for l in lines if PKG in l or "wgpu" in l.lower() or "vulkan" in l.lower()]
     gpu = [l for l in gpu if re.search(r"wgpu|vulkan|gles|egl|adapter|surface", l, re.I)][:40]

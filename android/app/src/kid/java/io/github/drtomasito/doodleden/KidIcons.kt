@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import kotlin.math.cos // M6
+import kotlin.math.sin // M6
 
 // The kid edition's own little pictures, drawn in code: simple shapes, thick outlines.
 
@@ -26,6 +28,7 @@ enum class KidGlyph {
     MORE_BRUSHES, EYE, EYE_HIDDEN,
     // polish: the home screen's own pictures (a new drawing, a new flip book, a scanned drawing)
     DRAWING, FLIP_BOOK, SCAN,
+    HISTORY, // M6: a clock with an arrow going back round it
 }
 
 fun KidBrushIcon.glyph(): KidGlyph = when (this) {
@@ -287,6 +290,7 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
                 drawPath(corner, ink, style = thin)
             }
         }
+        KidGlyph.HISTORY -> historyClock(ink, line) // M6
         KidGlyph.EYE, KidGlyph.EYE_HIDDEN -> {
             val eye = Path().apply {
                 moveTo(0.08f * w, 0.50f * h)
@@ -322,3 +326,32 @@ private fun DrawScope.undoArrow(ink: Color, line: Float) {
     }
     drawPath(head, ink)
 }
+
+/** M6: a clock face, with an arrow going back (anticlockwise) round its top. */
+private fun DrawScope.historyClock(ink: Color, line: Float) {
+    val w = size.width
+    val c = Offset(0.54f * w, 0.56f * size.height)
+    val thin = Stroke(width = line, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawCircle(Color.White, 0.25f * w, c)
+    drawCircle(ink, 0.25f * w, c, style = thin)
+    drawLine(ink, c, Offset(c.x, c.y - 0.15f * w), line, StrokeCap.Round)
+    drawLine(ink, c, Offset(c.x + 0.11f * w, c.y + 0.05f * w), line, StrokeCap.Round)
+    // the arrow: round the top from the right, its head on the left pointing down and back
+    val r = 0.40f * w
+    drawArc(ink, START_DEGREES, 135f, false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(width = line * 1.2f, cap = StrokeCap.Round))
+    val a = Math.toRadians(START_DEGREES.toDouble())
+    val tip = Offset(c.x + r * cos(a).toFloat(), c.y + r * sin(a).toFloat())
+    // (going back round the circle: the way the angle gets smaller)
+    val along = Offset(sin(a).toFloat(), -cos(a).toFloat())
+    val across = Offset(-along.y, along.x)
+    val head = Path().apply {
+        moveTo(tip.x + along.x * 0.17f * w, tip.y + along.y * 0.17f * w)
+        lineTo(tip.x + across.x * 0.12f * w, tip.y + across.y * 0.12f * w)
+        lineTo(tip.x - across.x * 0.12f * w, tip.y - across.y * 0.12f * w)
+        close()
+    }
+    drawPath(head, ink)
+}
+
+/** M6: where the clock's arrow starts (its head), degrees clockwise from three o'clock. */
+private const val START_DEGREES = 195f

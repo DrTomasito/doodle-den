@@ -46,8 +46,10 @@ internal fun KidDrawing(engine: KidEngine) {
     var moreBrushes by remember { mutableStateOf(false) }
     // the trays shown (for this drawing: a drawing opens with them shown)
     var trays by remember { mutableStateOf(true) }
+    var history by remember { mutableStateOf(false) } // M6: the history strip open
     BackHandler {
         when {
+            history -> history = false // M6
             moreColors -> moreColors = false
             moreBrushes -> moreBrushes = false
             else -> engine.goHome()
@@ -57,6 +59,7 @@ internal fun KidDrawing(engine: KidEngine) {
         engine.canvasOpened()
         snapshotFlow { engine.canUndo }.collect { if (it) engine.drew() }
     }
+    LaunchedEffect(engine.history) { engine.history.watch() } // M6: the history followed, its pictures taken
     // the app back in front: the engine's settings read again put its own fit back, so ours is told again
     LifecycleResumeEffect(engine) {
         engine.keepClear()
@@ -95,7 +98,7 @@ internal fun KidDrawing(engine: KidEngine) {
         AndroidView(factory = { engine.canvasView(it) }, modifier = Modifier.fillMaxSize())
         KidFlipCanvasGuard(engine.flip) // flip book: a touch on the canvas while it plays stops it
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp)) {
-            TopBar(engine, trays, onTrays = { trays = !trays }, modifier = Modifier.onGloballyPositioned { topBar = windowBox(it) })
+            TopBar(engine, trays, onTrays = { trays = !trays }, modifier = Modifier.onGloballyPositioned { topBar = windowBox(it) }, history = history, onHistory = { history = !history }) // M6: history
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (trays) BrushRail(engine, onMore = { moreBrushes = true }, modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { rail = windowBox(it) })
@@ -111,6 +114,8 @@ internal fun KidDrawing(engine: KidEngine) {
                 if (trays) BottomColors(engine, onMore = { moreColors = true })
             }
         }
+        // M6: the history strip, under the top bar
+        if (history && engine.history.offered) KidHistoryStrip(engine.history, topPx = (topBar?.bottom ?: 0f) - (screen?.top ?: 0f), onClose = { history = false })
     }
     if (moreColors) {
         MoreColors(
@@ -144,17 +149,41 @@ private fun windowBox(it: LayoutCoordinates): ScreenBox = it.boundsInWindow().le
 /** The size panel's widest (polish: narrower where the top bar has less room). */
 private val SLIDER_MOST = 420.dp
 
+/** M6: the top bar's least width with the size slider on its row (else the slider goes on a row below). */
+internal val TOP_BAR_ONE_ROW = 1180.dp
+
 /** How long the bars stay put before the canvas is fitted to the room they leave. */
 private const val FIT_SETTLE_MS = 60L
 
 /**
- * Home, Undo and Redo on the left; the brush size in the middle; Save to Photos and Hide/Show on
- * the right. With the trays hidden, only Home, Undo, Redo and Show.
+ * Home, Undo, Redo and History on the left; the brush size in the middle; Save to Photos and
+ * Hide/Show on the right. With the trays hidden, only Home, Undo, Redo, History and Show. M6:
+ * narrower than [TOP_BAR_ONE_ROW] (a tablet held upright), the size goes on a row below.
  */
 @Composable
-private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
+private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modifier: Modifier, history: Boolean = false, onHistory: () -> Unit = {}) = BoxWithConstraints(modifier.fillMaxWidth()) {
     // narrow (a tablet held upright): a shorter Save
     val wide = maxWidth >= 1000.dp
+    // M6: narrower than the buttons and a usable slider together, the size goes on a row of its own below
+    val sizeBelow = maxWidth < TOP_BAR_ONE_ROW
+    // M6: narrow, Undo, Redo and History a little narrower, so the row fits 800dp with Stay inside
+    val stepWidth = if (wide) 84.dp else 72.dp
+    val sizePanel: @Composable (Modifier) -> Unit = { panelModifier ->
+        KidPanel(panelModifier) {
+            val density = LocalDensity.current
+            val brushWidth = remember(engine.size, engine.currentBrushId, engine.erasing) { engine.brushWidthOnScreen() }
+            val dot = with(density) { brushWidth.toDp() }
+            val fallback = (4f + engine.size * 44f).dp
+            SizeControl(
+                value = engine.size,
+                dotWidth = if (brushWidth > 0f) dot else fallback,
+                color = if (engine.erasing) Kid.Ink.copy(alpha = 0.25f) else rgbColor(engine.color),
+                onChange = engine::changeSize,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { // M6
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // polish: Home, Undo, Redo and the size share what Save and Hide leave; the slider takes the
         // room there is (up to 420dp), never pushing Hide off the screen
@@ -164,25 +193,12 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
             }
             KidPanel {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KidToolButton("Undo", KidGlyph.UNDO, enabled = engine.canUndo, onClick = engine::undo)
-                    KidToolButton("Redo", KidGlyph.REDO, enabled = engine.canRedo, onClick = engine::redo)
+                    KidToolButton("Undo", KidGlyph.UNDO, enabled = engine.canUndo, width = stepWidth, onClick = engine::undo) // M6: width
+                    KidToolButton("Redo", KidGlyph.REDO, enabled = engine.canRedo, width = stepWidth, onClick = engine::redo) // M6: width
+                    if (engine.history.offered) HistoryButton(engine.history.canOpen, open = history, width = stepWidth, onClick = onHistory) // M6
                 }
             }
-            if (trays) {
-                KidPanel(Modifier.weight(1f, fill = false).width(SLIDER_MOST)) {
-                    val density = LocalDensity.current
-                    val brushWidth = remember(engine.size, engine.currentBrushId, engine.erasing) { engine.brushWidthOnScreen() }
-                    val dot = with(density) { brushWidth.toDp() }
-                    val fallback = (4f + engine.size * 44f).dp
-                    SizeControl(
-                        value = engine.size,
-                        dotWidth = if (brushWidth > 0f) dot else fallback,
-                        color = if (engine.erasing) Kid.Ink.copy(alpha = 0.25f) else rgbColor(engine.color),
-                        onChange = engine::changeSize,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
+            if (trays && !sizeBelow) sizePanel(Modifier.weight(1f, fill = false).width(SLIDER_MOST)) // M6: else below
         }
         // stay inside on an ordinary drawing: strokes keep between the lines of the whole picture
         if (trays && ColoringRules.drawingStayInsideOffered(engine.coloring.picture != null, engine.flip.isFlipBook)) {
@@ -214,6 +230,8 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
             TraysButton(trays, onTrays)
         }
     }
+    if (trays && sizeBelow) sizePanel(Modifier.width(SLIDER_MOST)) // M6: the size on its own row
+    } // M6
 }
 
 /** The eye: hides the trays (and shows the whole canvas), or shows them again. */

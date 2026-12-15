@@ -190,6 +190,14 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
                 }
             }
         }
+        // stay inside on an ordinary drawing: strokes keep between the lines of the whole picture
+        if (trays && ColoringRules.drawingStayInsideOffered(engine.coloring.picture != null, engine.flip.isFlipBook)) {
+            KidPanel {
+                ColoringButton("Stay inside", selected = engine.coloring.drawingStayInside, width = 112.dp, height = 76.dp, onClick = engine.coloring::toggleDrawingStayInside) { ink ->
+                    drawStayInside(ink, rgbColor(engine.color))
+                }
+            }
+        }
         if (trays) {
             KidPanel {
                 KidWideButton(

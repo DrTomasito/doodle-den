@@ -3,8 +3,13 @@
 //! they are. The region is the canvas's selection while the stroke is open, set with no undo step
 //! and put back as the stroke ends: the selection the session knows of stays as it was, and
 //! nothing shows of the region. Off unless the app turns it on, and then nothing here runs.
+//!
+//! With no reference layer (other than the layer painted on), and the app asking for it, a stroke
+//! keeps to a region of what shows instead (see [`walls`]): bare paper and the colour the stroke
+//! begins on are let through, every other colour keeps it in, as a picture drawn on one layer has
+//! its lines and its colouring together.
 
-use procraft_engine::document::LayerId;
+use procraft_engine::document::{BlendMode, LayerId, LayerKind};
 use procraft_engine::fill::{self, Flood};
 use procraft_engine::gaps;
 use procraft_engine::geom::Vec2;
@@ -38,6 +43,14 @@ const GAP_SHARE: f32 = 0.01;
 const GAP_LEAST: u32 = 8;
 const GAP_MOST: u32 = 32;
 
+/// A pixel of what shows at least this opaque has a colour of its own a stroke begun on it may
+/// go on over (see [`walls`]); fainter is the soft edge of something, taken as the bare paper.
+const COLOUR_ALPHA: u8 = 64;
+
+/// A colour whose channels are all at most this (as it is at full strength) is dark: a line's
+/// (see [`dark`]).
+const DARK: u8 = 64;
+
 /// Stay Inside as a session has it.
 #[derive(Default)]
 pub(crate) struct StayInside {
@@ -50,6 +63,10 @@ pub(crate) struct StayInside {
     /// A fill keeps out of the gaps in its lines a stroke does (see [`gap_for`]), closed by the
     /// engine as it pours, whatever the plugins on the fill hook would do.
     fill_gaps: bool,
+    /// With no reference layer to keep to, a stroke keeps to a region of what shows.
+    on_what_shows: bool,
+    /// Each layer seen, as last read for what shows: read back again only once it has changed.
+    seen: Vec<Source>,
 }
 
 /// What the canvas's selection was before a stroke's region took its place.
@@ -104,8 +121,13 @@ impl State {
         if self.plugin_layer_kind(layer).is_some() {
             return;
         }
-        let Some(reference) = self.doc.reference().filter(|&r| r != layer) else { return };
-        if self.doc.unseen(reference).is_some() {
+        // kept to the reference layer's regions; with none (other than the layer painted on), to
+        // those of what shows, where the app asks for that
+        let reference = self.doc.reference().filter(|&r| r != layer);
+        if reference.is_some_and(|r| self.doc.unseen(r).is_some()) {
+            return;
+        }
+        if reference.is_none() && !self.stay_inside.on_what_shows {
             return;
         }
         let first = self.to_canvas(samples.get(..1).unwrap_or_default());
@@ -120,18 +142,14 @@ impl State {
         // read as stamps are laid), and the reference layer's version is that of its pixels only
         // once nothing waits to change them
         self.flush();
-        let (Some(canvas), Some(gpu)) = (self.canvas.as_mut(), self.gpu.as_ref()) else { return };
-        let (width, height) = canvas.size();
+        let Some((width, height)) = self.canvas.as_ref().map(|c| c.size()) else { return };
         let Some(seed) = seed_at(at, width, height) else { return };
-        let key = (canvas.id(), reference, canvas.layer_version(reference));
-        if self.stay_inside.source.as_ref().is_none_or(|s| s.key != key) {
-            // (those kept before go first: each is a canvas's worth of memory)
-            self.stay_inside.source = None;
-            let Ok(pixels) = canvas.read_layer(gpu, reference) else { return };
-            self.stay_inside.source = Some(Source { key, pixels });
-        }
-        let Some(source) = self.stay_inside.source.as_ref() else { return };
-        let Some(mut region) = region_at(&source.pixels, width, height, seed) else { return };
+        let region = match reference {
+            Some(reference) => self.region_of_reference(reference, seed),
+            None => self.region_of_what_shows(seed, tool),
+        };
+        let Some(mut region) = region else { return };
+        let (Some(canvas), Some(gpu)) = (self.canvas.as_mut(), self.gpu.as_ref()) else { return };
         let before = canvas.selection().map(<[u8]>::to_vec);
         if let Some(selected) = &before {
             keep_within(&mut region.data, selected);
@@ -142,6 +160,81 @@ impl State {
         }
         canvas.set_selection(gpu, Some(&region.data));
         self.stay_inside.held = Some(Held { canvas: canvas.id(), before });
+    }
+
+    /// The region a stroke from `seed` keeps to on the reference layer `reference` (see
+    /// [`region_at`]), its pixels read back only when they have changed.
+    fn region_of_reference(&mut self, reference: LayerId, seed: (u32, u32)) -> Option<Mask> {
+        self.stay_inside.seen.clear();
+        let (Some(canvas), Some(gpu)) = (self.canvas.as_mut(), self.gpu.as_ref()) else { return None };
+        let (width, height) = canvas.size();
+        let key = (canvas.id(), reference, canvas.layer_version(reference));
+        if self.stay_inside.source.as_ref().is_none_or(|s| s.key != key) {
+            // (those kept before go first: each is a canvas's worth of memory)
+            self.stay_inside.source = None;
+            let pixels = canvas.read_layer(gpu, reference).ok()?;
+            self.stay_inside.source = Some(Source { key, pixels });
+        }
+        let source = self.stay_inside.source.as_ref()?;
+        region_at(&source.pixels, width, height, seed)
+    }
+
+    /// The region a stroke of `tool` from `seed` keeps to in what shows (see [`walls`]): the layers
+    /// seen laid over one another on no background, each read back only when it has changed. The
+    /// eraser's isn't taken on under the soft edges it stops at, which are on the layer it rubs
+    /// out. None, the stroke going where it will, where nothing is seen, and where what shows
+    /// takes more than laying layers over one another: a group, a mask, a clipped layer or a
+    /// blend mode other than normal (none of which the kid app makes).
+    fn region_of_what_shows(&mut self, seed: (u32, u32), tool: ToolKind) -> Option<Mask> {
+        let started = std::time::Instant::now();
+        self.stay_inside.source = None;
+        let doc = &self.doc;
+        let mut seen = Vec::new();
+        for l in doc.layers().iter().filter(|l| doc.in_picture(l.id)) {
+            let plain = l.kind == LayerKind::Paint
+                && l.parent.is_none()
+                && l.blend == BlendMode::Normal
+                && !l.clipped
+                && doc.mask_of(l.id).is_none();
+            if !plain {
+                return None;
+            }
+            seen.push((l.id, l.opacity));
+        }
+        let (Some(canvas), Some(gpu)) = (self.canvas.as_mut(), self.gpu.as_ref()) else { return None };
+        let (width, height) = canvas.size();
+        let keys: Vec<_> = seen.iter().map(|&(l, _)| (canvas.id(), l, canvas.layer_version(l))).collect();
+        // (those changed go first: each is a canvas's worth of memory)
+        self.stay_inside.seen.retain(|s| keys.contains(&s.key));
+        for &key in &keys {
+            if !self.stay_inside.seen.iter().any(|s| s.key == key) {
+                let pixels = canvas.read_layer(gpu, key.1).ok()?;
+                self.stay_inside.seen.push(Source { key, pixels });
+            }
+        }
+        let read = started.elapsed();
+        let kept = &self.stay_inside.seen;
+        let pixels = |key| kept.iter().find(|s| s.key == key).map(|s| s.pixels.as_slice());
+        let walls = match seen.as_slice() {
+            [] => return None,
+            [(_, opacity)] if *opacity >= 1.0 => walls(pixels(*keys.first()?)?, width, seed)?,
+            _ => {
+                let mut picture = vec![0u8; width as usize * height as usize * 4];
+                for (&key, &(_, opacity)) in keys.iter().zip(&seen) {
+                    over(&mut picture, pixels(key)?, opacity);
+                }
+                walls(&picture, width, seed)?
+            }
+        };
+        let region = region_within(&walls, width, height, seed, tool != ToolKind::Erase);
+        // (how long a stroke waits for it to begin: the layers read, then the region worked out)
+        log::info!(
+            "stay inside on what shows: {} layers seen, read in {} ms, the region worked out in {} ms more",
+            keys.len(),
+            read.as_millis(),
+            (started.elapsed() - read).as_millis()
+        );
+        region
     }
 
     /// The stroke that kept to a region is over, however it ended (lifted, dropped, or finished by
@@ -180,6 +273,20 @@ impl CanvasSession {
         st.stay_inside.on = on;
         if !on {
             st.stay_inside.source = None;
+            st.stay_inside.seen.clear();
+        }
+    }
+
+    /// With Stay Inside on and no reference layer (other than the layer painted on), each paint
+    /// or eraser stroke keeps to a region of what shows (`on`): bare paper and the colour it begins
+    /// on let it through, every other colour keeps it in, small gaps closed as with a reference
+    /// layer. Begun on a dark line, it goes where it will. Off as a session starts: with no
+    /// reference layer strokes then go where they will. Kept for the session.
+    pub fn set_stay_inside_on_what_shows(&self, on: bool) {
+        let mut st = self.shared.lock();
+        st.stay_inside.on_what_shows = on;
+        if !on {
+            st.stay_inside.seen.clear();
         }
     }
 
@@ -212,6 +319,11 @@ fn seed_at(at: Vec2, width: u32, height: u32) -> Option<(u32, u32)> {
 /// gaps in the lines up to [`gap_for`] the picture wide: a gap parts down its middle, and a stroke
 /// begun beside a line keeps to the area nearest it (see [`gaps::close`]).
 fn region_at(pixels: &[u8], width: u32, height: u32, seed: (u32, u32)) -> Option<Mask> {
+    region_within(pixels, width, height, seed, true)
+}
+
+/// [`region_at`], taken on under the soft edges of the lines it stops at only if `under_edges`.
+fn region_within(pixels: &[u8], width: u32, height: u32, seed: (u32, u32), under_edges: bool) -> Option<Mask> {
     let flood = Flood::new(width, height, pixels, seed)?;
     if on_a_line(flood.colour) {
         return None;
@@ -225,7 +337,7 @@ fn region_at(pixels: &[u8], width: u32, height: u32, seed: (u32, u32)) -> Option
     gaps::close(&mut mask, seed, gap_for(width, height));
     // no pale rim is left between the paint and a line: it goes behind the line's soft edge, as
     // far as its solid middle
-    if flood.colour[3] == 0 {
+    if under_edges && flood.colour[3] == 0 {
         fill::under_edges_within(&mut mask, pixels, bounds);
     }
     // (all of the picture: nothing to keep out of)
@@ -275,6 +387,64 @@ fn wide_enough(mask: &Mask, bounds: [u32; 4]) -> bool {
         }
     }
     false
+}
+
+/// What keeps a stroke begun at `seed` in, in what shows `picture` (premultiplied RGBA8, `width`
+/// wide, on no background), as a picture for [`region_at`] (premultiplied RGBA8, black as strong
+/// as it keeps a stroke in): nothing of bare paper, nor of the colour the stroke begins on as far
+/// as it shows; every other colour as much as it shows. So a stroke begun on paper keeps out of
+/// the lines and the colours about it, and one begun on a colour goes on over it and the paper
+/// beside it up to the lines. None, the stroke going where it will, where `seed` is off the
+/// picture or on a dark line ([`dark`], at least [`LINE_ALPHA`] opaque). Begun on something
+/// fainter than [`COLOUR_ALPHA`] (a soft edge), as on bare paper.
+fn walls(picture: &[u8], width: u32, seed: (u32, u32)) -> Option<Vec<u8>> {
+    let at = (seed.1 as usize * width as usize + seed.0 as usize) * 4;
+    let begun: [u8; 4] = picture.get(at..at + 4)?.try_into().ok()?;
+    if begun[3] >= LINE_ALPHA && dark(begun) {
+        return None;
+    }
+    let colour = (begun[3] >= COLOUR_ALPHA && !dark(begun)).then(|| unpremultiplied(begun));
+    let mut out = vec![0u8; picture.len()];
+    for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(picture.as_chunks::<4>().0) {
+        let mut wall = p[3];
+        if let Some(colour) = colour {
+            // (twice as far as it is: a colour a quarter of the way from it in any channel keeps it
+            // in as a line does, so a grey begun on doesn't let it through a black line)
+            let apart = unpremultiplied(*p).iter().zip(&colour).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+            wall = wall.min(apart.saturating_mul(2));
+        }
+        o[3] = wall;
+    }
+    Some(out)
+}
+
+/// A pixel's colour (premultiplied RGBA8) at full strength; black where it is see-through.
+fn unpremultiplied([r, g, b, a]: [u8; 4]) -> [u8; 3] {
+    if a == 0 {
+        return [0; 3];
+    }
+    [r, g, b].map(|c| ((u32::from(c) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8)
+}
+
+/// Whether a pixel's colour (premultiplied RGBA8), at full strength, is dark: no channel over
+/// [`DARK`]. Black, and the darkest greys, browns and blues: what lines are drawn in.
+fn dark(pixel: [u8; 4]) -> bool {
+    unpremultiplied(pixel).iter().all(|&c| c <= DARK)
+}
+
+/// `layer` (premultiplied RGBA8) laid over `into` normally at `opacity` (0..1).
+fn over(into: &mut [u8], layer: &[u8], opacity: f32) {
+    let strength = (opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+    for (d, s) in into.as_chunks_mut::<4>().0.iter_mut().zip(layer.as_chunks::<4>().0) {
+        let cover = u32::from(s[3]) * strength / 255;
+        if cover == 0 {
+            continue;
+        }
+        for (dc, &sc) in d.iter_mut().zip(s) {
+            let laid = u32::from(sc) * strength / 255 + (u32::from(*dc) * (255 - cover) + 127) / 255;
+            *dc = laid.min(255) as u8;
+        }
+    }
 }
 
 /// `region` (a byte a pixel) kept to what `selected`, a selection's coverage, takes of each pixel.
@@ -395,6 +565,115 @@ mod tests {
         let mut region = [255u8, 255, 0, 128];
         keep_within(&mut region, &[255, 0, 255, 128]);
         assert_eq!(region, [255, 0, 0, 64]);
+    }
+
+    const RED: [u8; 4] = [220, 20, 20, 255];
+
+    /// [`boxed`] on nothing in black, the left of its inside (19 to 31 across) coloured red, as
+    /// one layer holds a drawing's lines and its colouring.
+    fn drawn_and_coloured() -> Vec<u8> {
+        let mut pixels = boxed(CLEAR, BLACK);
+        for y in 19..45 {
+            for x in 19..32 {
+                let i = ((y * SIDE + x) * 4) as usize;
+                pixels[i..i + 4].copy_from_slice(&RED);
+            }
+        }
+        pixels
+    }
+
+    fn alpha(pixels: &[u8], x: u32, y: u32) -> u8 {
+        pixels[((y * SIDE + x) * 4 + 3) as usize]
+    }
+
+    #[test]
+    fn in_what_shows_bare_paper_and_the_colour_begun_on_let_a_stroke_through() {
+        let picture = drawn_and_coloured();
+        // begun on the paper: the line and the red keep it in
+        let w = walls(&picture, SIDE, (40, 32)).unwrap();
+        assert_eq!(alpha(&w, 40, 32), 0, "paper");
+        assert_eq!(alpha(&w, 5, 5), 0, "paper outside");
+        assert_eq!(alpha(&w, 17, 32), 255, "the line");
+        assert_eq!(alpha(&w, 25, 32), 255, "the red");
+        // begun on the red: it and the paper let it through, the line keeps it in
+        let w = walls(&picture, SIDE, (25, 32)).unwrap();
+        assert_eq!(alpha(&w, 25, 32), 0, "the red");
+        assert_eq!(alpha(&w, 40, 32), 0, "paper");
+        assert_eq!(alpha(&w, 17, 32), 255, "the line");
+        // begun on a grey, a black line keeps it in all the same
+        let mut grey = picture.clone();
+        for x in 19..32 {
+            let i = ((32 * SIDE + x) * 4) as usize;
+            grey[i..i + 4].copy_from_slice(&[128, 128, 128, 255]);
+        }
+        assert_eq!(alpha(&walls(&grey, SIDE, (25, 32)).unwrap(), 17, 32), 255);
+        // a paler stroke of the same red too
+        let mut paler = picture.clone();
+        let i = ((32 * SIDE + 30) * 4) as usize;
+        paler[i..i + 4].copy_from_slice(&[110, 10, 10, 128]);
+        assert!(alpha(&walls(&paler, SIDE, (25, 32)).unwrap(), 30, 32) <= 2);
+        // begun on the line: none, it goes where it will
+        assert!(walls(&picture, SIDE, (17, 32)).is_none());
+        // begun on a line's soft edge: as on the paper
+        let mut edged = picture.clone();
+        let i = ((10 * SIDE + 10) * 4) as usize;
+        edged[i..i + 4].copy_from_slice(&[0, 0, 0, 40]);
+        let w = walls(&edged, SIDE, (10, 10)).unwrap();
+        assert_eq!((alpha(&w, 5, 5), alpha(&w, 25, 32), alpha(&w, 17, 32)), (0, 255, 255));
+        // off the picture: none
+        assert!(walls(&picture, SIDE, (0, SIDE)).is_none());
+    }
+
+    #[test]
+    fn a_dark_colour_is_a_line_s_and_a_bright_one_is_not() {
+        assert!(dark(BLACK));
+        assert!(dark([40, 30, 20, 255]), "a very dark brown");
+        assert!(dark([20, 15, 10, 128]), "the same at half");
+        assert!(!dark([0, 0, 139, 255]), "a dark blue crayon");
+        assert!(!dark(RED));
+        assert_eq!(unpremultiplied([128, 0, 64, 128]), [255, 0, 128]);
+        assert_eq!(unpremultiplied(CLEAR), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_stroke_in_a_drawing_on_one_layer_keeps_between_its_lines_and_goes_on_over_its_own_colour() {
+        let picture = drawn_and_coloured();
+        // begun on the red: all of the inside, red and paper, and nothing outside
+        let region = region_within(&walls(&picture, SIDE, (25, 32)).unwrap(), SIDE, SIDE, (25, 32), true).unwrap();
+        for (x, y) in [(25, 32), (19, 19), (40, 32), (44, 44)] {
+            assert_eq!(at(&region, x, y), 255, "inside at {x}, {y}");
+        }
+        for (x, y) in [(5, 5), (50, 32), (32, 60)] {
+            assert_eq!(at(&region, x, y), 0, "outside at {x}, {y}");
+        }
+        // begun on the paper inside: that paper, not the red beside it
+        let walls_from_paper = walls(&picture, SIDE, (40, 32)).unwrap();
+        let region = region_within(&walls_from_paper, SIDE, SIDE, (40, 32), true).unwrap();
+        assert_eq!(at(&region, 40, 32), 255);
+        assert_eq!(at(&region, 25, 32), 0, "the red keeps it out");
+        assert_eq!(at(&region, 5, 5), 0, "the line keeps it in");
+        // the paint goes over the red's nearest pixel, as under a line's; the eraser's doesn't
+        assert_eq!(at(&region, 31, 32), 255);
+        let rubbed = region_within(&walls_from_paper, SIDE, SIDE, (40, 32), false).unwrap();
+        assert_eq!(at(&rubbed, 31, 32), 0);
+        assert_eq!(at(&rubbed, 40, 32), 255);
+    }
+
+    #[test]
+    fn layers_seen_are_laid_over_one_another_as_they_show() {
+        let mut into = vec![0, 0, 0, 0, 0, 0, 255, 255];
+        over(&mut into, &[255, 0, 0, 255, 128, 0, 0, 128], 1.0);
+        assert_eq!(into, [255, 0, 0, 255, 128, 0, 127, 255]);
+        let mut faint = vec![0u8; 4];
+        over(&mut faint, &BLACK, 0.5);
+        assert_eq!(faint, [0, 0, 0, 128]);
+    }
+
+    #[test]
+    fn what_shows_is_kept_to_only_once_asked_for() {
+        let stay = StayInside::default();
+        assert!(!stay.on_what_shows);
+        assert!(stay.seen.is_empty());
     }
 
     #[test]

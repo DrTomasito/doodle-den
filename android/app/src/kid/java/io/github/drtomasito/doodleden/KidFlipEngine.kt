@@ -334,7 +334,7 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
             val now = System.currentTimeMillis()
             val saved = withContext(Dispatchers.IO) {
                 val dir = File(app.cacheDir, "kid-movies").apply { mkdirs() }
-                val gif = runCatching { saveGif(s, dir, w, h, fps, now, appLabel) }.onFailure { Log.w(TAG, "saving the GIF", it) }.getOrDefault(false)
+                val gif = runCatching { saveGif(s, dir, w, h, fps, pingPong, now, appLabel) }.onFailure { Log.w(TAG, "saving the GIF", it) }.getOrDefault(false)
                 val mp4 = runCatching { saveVideo(dir, w, h, fps, pingPong, now, appLabel) }.onFailure { Log.w(TAG, "saving the video", it) }.getOrDefault(false)
                 gif || mp4
             }
@@ -343,11 +343,16 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
         }
     }
 
-    /** The animated GIF, as ProCraft's export makes it (forward only), into the pictures. */
-    private fun saveGif(s: CanvasSession, dir: File, w: Int, h: Int, fps: Int, now: Long, label: String): Boolean {
+    /**
+     * The animated GIF, made by ProCraft's GIF export, into the pictures: its frames in the
+     * video's order (there and back once with Ping-Pong, a held frame shown again; polish 2, B17).
+     */
+    private fun saveGif(s: CanvasSession, dir: File, w: Int, h: Int, fps: Int, pingPong: Boolean, now: Long, label: String): Boolean {
+        val order = FlipBook.movieOrder(s.animationPlayOrder().map { it.toInt() }, pingPong)
+        if (order.isEmpty()) return false
         val file = File(dir, "flip-${System.nanoTime()}.gif")
         try {
-            s.exportGif(file.path, FlipBook.movieSide(w, h).toUInt(), fps.toFloat(), true, false, false)
+            s.exportGifInOrder(file.path, FlipBook.movieSide(w, h).toUInt(), fps.toFloat(), true, false, false, order.map { it.toUInt() })
             if (!file.isFile || file.length() == 0L) return false
             return KidPhotos.insertMedia(app, file, MovieNames.fileName(now, "gif", TimeZone.getDefault()), "image/gif", MovieNames.gifPath(label), now, video = false) != null
         } finally {

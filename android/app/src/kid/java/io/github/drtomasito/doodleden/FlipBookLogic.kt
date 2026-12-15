@@ -76,7 +76,11 @@ object FlipBook {
     fun pingPongOrder(order: List<Int>): List<Int> =
         if (order.size < 3) order else order + order.subList(1, order.size - 1).reversed()
 
-    /** The frames a saved movie shows, in order: as they play, there and back once if [pingPong]. */
+    /**
+     * The frames a saved movie (the video and the GIF alike) shows, in order, each for one
+     * frame's time: [order] is how they play, a held frame listed once for each time it shows
+     * (the engine's play order); there and back once if [pingPong].
+     */
     fun movieOrder(order: List<Int>, pingPong: Boolean): List<Int> = if (pingPong) pingPongOrder(order) else order
 }
 

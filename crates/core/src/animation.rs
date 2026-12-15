@@ -67,6 +67,12 @@ fn sequence(doc: &Document) -> Vec<LayerId> {
     held(doc, played(doc))
 }
 
+/// The frames that play (`played`), in `order`: each an index into them, as `animation_frame`
+/// and `animation_play_order` number them; an index past them is left out.
+fn in_order(played: &[LayerId], order: &[u32]) -> Vec<LayerId> {
+    order.iter().filter_map(|&i| played.get(usize::try_from(i).ok()?).copied()).collect()
+}
+
 #[uniffi::export]
 impl CanvasSession {
     /// The timeline's places: the frames (indices into `animation_frames`), each as often as it
@@ -170,7 +176,29 @@ impl CanvasSession {
     ) -> Result<(), MobileError> {
         let run = self.begin_export("animated GIF");
         let cut = gif_alpha_cut(alpha_threshold);
-        let made = self.write_gif(&run, &path, max_side, fps, dither, per_frame_palette, transparent, cut);
+        let units = sequence(&self.shared.lock().doc);
+        let made = self.write_gif(&run, units, &path, max_side, fps, dither, per_frame_palette, transparent, cut);
+        run.end(made, |_| crate::project::file_said(&path))
+    }
+
+    /// As [`CanvasSession::export_gif`], with the played frames shown in `order` (each an index
+    /// as `animation_frame` numbers them; one listed again shows again) in place of the order they
+    /// play in: an app can save a ping-pong as forward then back, holds kept, from
+    /// `animation_play_order`. An index past the frames is left out; none left is an error.
+    #[allow(clippy::too_many_arguments)]
+    pub fn export_gif_in_order(
+        &self,
+        path: String,
+        max_side: u32,
+        fps: f32,
+        dither: bool,
+        per_frame_palette: bool,
+        transparent: bool,
+        order: Vec<u32>,
+    ) -> Result<(), MobileError> {
+        let run = self.begin_export("animated GIF");
+        let units = in_order(&played(&self.shared.lock().doc), &order);
+        let made = self.write_gif(&run, units, &path, max_side, fps, dither, per_frame_palette, transparent, GIF_HALF_CUT);
         run.end(made, |_| crate::project::file_said(&path))
     }
 
@@ -188,6 +216,7 @@ impl CanvasSession {
     fn write_gif(
         &self,
         run: &crate::export_run::ExportRun<'_>,
+        units: Vec<LayerId>,
         path: &str,
         max_side: u32,
         fps: f32,
@@ -196,7 +225,6 @@ impl CanvasSession {
         transparent: bool,
         cut: u8,
     ) -> Result<(), MobileError> {
-        let units = sequence(&self.shared.lock().doc);
         run.say(&format!("{} frames, {} at most", units.len(), max_side));
         let delay = (100.0 / fps.clamp(0.1, 100.0)).round() as u16;
         // the frames made take it to 0.95 (sharing a palette, its look at them to 0.45 first), the
@@ -880,6 +908,17 @@ mod tests {
             shown.push(at);
         }
         shown
+    }
+
+    #[test]
+    fn frames_in_an_order_follow_it_and_leave_out_what_isn_t_there() {
+        let played = [LayerId(7), LayerId(8), LayerId(9)];
+        // forward, then back without the ends again (a ping-pong); a frame again for a hold
+        assert_eq!(in_order(&played, &[0, 1, 2, 1]), [LayerId(7), LayerId(8), LayerId(9), LayerId(8)]);
+        assert_eq!(in_order(&played, &[0, 0, 0, 2]), [LayerId(7), LayerId(7), LayerId(7), LayerId(9)]);
+        assert_eq!(in_order(&played, &[3, 1, 99]), [LayerId(8)]);
+        assert!(in_order(&played, &[]).is_empty());
+        assert!(in_order(&[], &[0, 1]).is_empty());
     }
 
     #[test]

@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.IntSize
@@ -23,6 +24,7 @@ import io.github.artcraftandroid.procraft.ui.CanvasSpace
 import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -120,8 +122,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     // ---- the home screen ----
 
-    /** The drawings, newest first. */
-    val drawings: List<Artwork> get() = vm.artworks.sortedByDescending { it.modified }
+    /** The drawings, newest first (polish 2: one being dropped as untouched never shows). */
+    val drawings: List<Artwork> get() = vm.artworks.filter { it.dir.name !in dropped }.sortedByDescending { it.modified }
 
     /** Changes as drawings are saved, so their pictures are read again. */
     val galleryVersion: Int get() = vm.galleryVersion
@@ -138,11 +140,18 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         if (vm.opening || vm.session != null) return
         wantDefaultBrush = true
         leavingAsked = false
+        madeNew = true // polish 2 (B14)
         vm.newArtwork(width.coerceAtLeast(1), height.coerceAtLeast(1))
+        // polish 2 (B14): one that didn't open leaves nothing waiting (a scan opened next is no new one)
+        scope.launch {
+            snapshotFlow { vm.opening }.first { !it }
+            if (vm.session == null) madeNew = false
+        }
     }
 
     fun open(a: Artwork) {
         leavingAsked = false
+        madeNew = false // polish 2 (B14)
         vm.openArtwork(a)
     }
 
@@ -153,6 +162,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         val o = vm.openingEndedApp ?: return
         vm.openingEndedApp = null
         leavingAsked = false
+        madeNew = false // polish 2 (B14)
         vm.openArtwork(o.artwork, anyway = true, then = o.then)
     }
 
@@ -399,6 +409,14 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     private fun revision(): ULong? = runCatching { vm.session?.info()?.revision }.getOrNull()
 
+    // polish 2 (B14): a new drawing left untouched isn't kept (UntouchedNew.kt)
+    private var madeNew = false
+    private var openedNew = false
+    private var editsAtOpen: ULong? = null
+    private var dropped by mutableStateOf(emptySet<String>())
+
+    private fun edits(): ULong? = runCatching { vm.session?.edits() }.getOrNull()
+
     /**
      * The drawing screen shows a drawing just opened: what it starts with. The kid eraser is set
      * up; a new drawing starts with the default brush (the marker) in black.
@@ -418,6 +436,10 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
             paintBrushId = currentBrushId
             KidBrushes.byId(paintBrushId)?.let(::startWidth) // polish: a brush painting as it opens starts at its width too
         }
+        // polish 2 (B14)
+        openedNew = madeNew
+        madeNew = false
+        editsAtOpen = edits()
     }
 
     /** Something was drawn (undo became possible) since the drawing opened. */
@@ -483,6 +505,13 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         val changed = drewSinceOpen && revision() != copiedRevision
         // (strokes held off from here until the home screen shows)
         leavingAsked = true
+        // polish 2 (B14): a new one with nothing drawn on it is closed, then taken away
+        val folder = vm.artworkFolder()
+        if (folder != null && UntouchedNew.dropOnLeave(openedNew, drewSinceOpen, vm.canUndo, vm.canRedo, editsAtOpen, edits())) {
+            dropped = dropped + folder.name
+            vm.closeArtwork { delete(Artwork(folder, "", 0, 0, 0L)) }
+            return
+        }
         if (!autoCopyOnLeave || !KidPhotos.supported || key == null || !changed) {
             vm.closeArtwork()
             return

@@ -129,6 +129,10 @@ def wait_for(label: str, seconds: float) -> Node | None:
     while time.time() < until:
         ns = nodes()
         check_not_responding(ns)
+        tip = find("Got it", ns)
+        if tip and label != "Got it":
+            tap_at(*tip.centre)
+            continue
         hit = find(label, ns)
         if hit:
             return hit
@@ -215,6 +219,8 @@ def main() -> int:
     shell("wm", "density", "240")
     shell("settings", "put", "system", "accelerometer_rotation", "0")
     shell("settings", "put", "system", "user_rotation", "0")
+    # Android's own "Viewing full screen" tip (shown once over a full-screen app) covers the app's window
+    shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
     installed = adb("install", "-r", "-g", apk, timeout=300)
     print(installed.strip().splitlines()[-1] if installed.strip() else "install: no answer", flush=True)
     if "Success" not in installed:

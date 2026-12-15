@@ -239,3 +239,5 @@ jobs:
           name: kid-screens
           path: kid-screens/
           if-no-files-found: ignore
+          # (a branch build's screenshots show the app's name on the tablet: kept only a week)
+          retention-days: 7

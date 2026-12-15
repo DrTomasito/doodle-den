@@ -214,7 +214,8 @@ def go_home() -> bool:
 def open_new(label: str) -> bool:
     if not tap(label, 30):
         return False
-    if wait_for("Home", 90) is None:
+    # (tapped again once if nothing opens: a tap can be lost on a busy emulator)
+    if wait_for("Home", 45) is None and tap(label, 10) and wait_for("Home", 60) is None:
         warnings.append(f"\"{label}\" didn't open its drawing screen")
         shot("not-opened")
         return False
@@ -236,6 +237,9 @@ def main() -> int:
     shell("settings", "put", "system", "user_rotation", "0")
     # Android's own "Viewing full screen" tip (shown once over a full-screen app) covers the app's window
     shell("settings", "put", "secure", "immersive_mode_confirmations", "confirmed")
+    # no "isn't responding" dialogs: the emulator's own launcher at times stops responding behind
+    # the app, and its (unseen) dialog takes every tap. The app's own is still caught, in the log.
+    shell("settings", "put", "global", "hide_error_dialogs", "1")
     installed = adb("install", "-r", "-g", apk, timeout=300)
     print(installed.strip().splitlines()[-1] if installed.strip() else "install: no answer", flush=True)
     if "Success" not in installed:

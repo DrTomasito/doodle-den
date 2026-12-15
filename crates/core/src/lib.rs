@@ -228,6 +228,7 @@ mod trail_tests;
 mod transform;
 mod turn;
 mod tween;
+mod undo_trail; // M6: the kid edition's history strip
 #[cfg(test)]
 mod vendored_tests;
 mod view_look;

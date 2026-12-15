@@ -32,6 +32,7 @@ mod rewind;
 mod second_marks;
 mod smudge;
 mod store;
+mod undo_trail; // M6: the kid edition's history strip reads the undo steps
 pub(crate) mod window_check;
 
 pub(crate) use carry_check::CarryCheck;

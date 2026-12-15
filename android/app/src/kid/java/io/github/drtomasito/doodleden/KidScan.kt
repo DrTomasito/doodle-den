@@ -24,6 +24,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import io.github.artcraftandroid.procraft.AppLog
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import io.github.artcraftandroid.procraft.canvas.Screen
+import io.github.artcraftandroid.procraft.core.CanvasSession
 import java.io.File
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * the scanner can't be had), the photo made into lines ([PaperToLines]) with a preview, and the
  * lines made into a new coloring picture, on its Outline layer, opened on Color. KidEngine holds
  * one ([KidEngine.scan]); ScanScreens.kt shows it.
+ *
+ * Milestone 5, keep my colors: the preview's choice ([mode]); with Keep my colors the photo keeps
+ * its own colours, the paper made see-through ([PaperToColors]), and becomes the locked bottom
+ * layer of a new plain drawing, a blank layer above it chosen ([ScanSetup]).
  *
  * How the picture starts with nothing to undo: the lines (fitted into a picture the canvas's size)
  * become a new drawing of their own, as ProCraft's "new from a picture" makes one; Background and
@@ -98,6 +103,20 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
     var specks by mutableStateOf(PaperToLines.DEFAULT_SPECKS)
         private set
 
+    /** M5: what the scan becomes, as chosen on the preview (Just my lines to start with). */
+    var mode by mutableStateOf(ScanMode.LINES)
+        private set
+
+    /** M5: what [preview] shows (it follows [mode] once worked out). */
+    var shownMode by mutableStateOf(ScanMode.LINES)
+        private set
+
+    /** M5: what the new drawing being made is to become, once its session is there. */
+    private var setupMode = ScanMode.LINES
+
+    /** M5: a new plain drawing was made from a scan: it starts with the default brush, as a new drawing does (see [takeFreshDrawing]). */
+    private var freshDrawing = false
+
     /** A new coloring picture from a scan asked for: its layers are made once its session is there, before it shows. */
     var setupPending by mutableStateOf(false)
         private set
@@ -109,9 +128,9 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
     private var screenWidth = 1
     private var screenHeight = 1
 
-    /** The scan at up to [PaperToLines.MOST_SIDE] on its long side, and the preview's darkness. */
+    /** The scan at up to [PaperToLines.MOST_SIDE] on its long side, and the preview's picture (with its lines and colours). */
     private var full: Bitmap? = null
-    private var small: PaperDarkness? = null
+    private var small: ScanSource? = null
 
     // ---- starting ----
 
@@ -122,6 +141,7 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         screenHeight = height.coerceAtLeast(1)
         darker = PaperToLines.DEFAULT_DARKER
         specks = PaperToLines.DEFAULT_SPECKS
+        mode = ScanMode.LINES // M5: Just my lines to start with
         fromCamera = false
         stage = Stage.STARTING
     }
@@ -249,14 +269,16 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         forget()
         val dk = darker
         val sp = specks
+        val md = mode
         scope.launch {
             val read = withContext(Dispatchers.Default) {
                 try {
                     val picture = decode(uri) ?: return@withContext null
                     val (pw, ph) = PaperToLines.sizeWithin(picture.width, picture.height, PaperToLines.PREVIEW_SIDE)
                     val shrunk = if (pw == picture.width && ph == picture.height) picture else Bitmap.createScaledBitmap(picture, pw, ph, true)
-                    val d = PaperToLines.darkness(pixels(shrunk), pw, ph)
-                    Read(picture, d, render(d, dk, sp))
+                    val source = ScanSource(pixels(shrunk), pw, ph)
+                    if (shrunk !== picture) shrunk.recycle()
+                    Read(picture, source, render(source, md, dk, sp), md)
                 } catch (e: Throwable) {
                     // (out of memory included: a picture too big is no reason to close the app)
                     AppLog.e(TAG, "the picture couldn't be read", e)
@@ -271,15 +293,16 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
                 return@launch
             }
             full = read.picture
-            small = read.darkness
+            small = read.source
             ratio = read.picture.width / read.picture.height.toFloat()
             preview = read.preview
+            shownMode = read.mode
             stage = Stage.PREVIEW
         }
     }
 
-    /** A picture read: at full size, the preview's darkness, and the preview. */
-    private class Read(val picture: Bitmap, val darkness: PaperDarkness, val preview: ImageBitmap)
+    /** A picture read: at full size, the preview's picture, and the preview (made as [mode] makes it). */
+    private class Read(val picture: Bitmap, val source: ScanSource, val preview: ImageBitmap, val mode: ScanMode)
 
     fun changeDarker(v: Float) {
         darker = v.coerceIn(0f, 1f)
@@ -289,26 +312,36 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         specks = v.coerceIn(0f, 1f)
     }
 
-    /** While the preview shows: it follows the sliders, worked out again (off the main thread) as they move, as often as it can be. */
+    /** M5: "Just my lines" or "Keep my colors" chosen on the preview. */
+    fun changeMode(m: ScanMode) {
+        if (stage != Stage.PREVIEW) return
+        mode = m
+    }
+
+    /**
+     * While the preview shows: it follows the choice and the sliders, worked out again (off the
+     * main thread) as they change, as often as it can be.
+     */
     internal suspend fun followSliders() {
-        snapshotFlow { darker to specks }.conflate().collect { (dk, sp) ->
-            val d = small ?: return@collect
-            val shown = withContext(Dispatchers.Default) { runCatching { render(d, dk, sp) }.getOrNull() }
-            if (shown != null && stage == Stage.PREVIEW) preview = shown
+        snapshotFlow { Triple(mode, darker, specks) }.conflate().collect { (md, dk, sp) ->
+            val source = small ?: return@collect
+            val shown = withContext(Dispatchers.Default) { runCatching { render(source, md, dk, sp) }.getOrNull() }
+            if (shown != null && stage == Stage.PREVIEW && small === source) {
+                preview = shown
+                shownMode = md
+            }
         }
     }
 
-    private fun render(d: PaperDarkness, dk: Float, sp: Float): ImageBitmap {
-        val colors = PaperToLines.colors(PaperToLines.lines(d, dk, sp))
-        return Bitmap.createBitmap(colors, d.width, d.height, Bitmap.Config.ARGB_8888).asImageBitmap()
-    }
+    private fun render(source: ScanSource, md: ScanMode, dk: Float, sp: Float): ImageBitmap =
+        Bitmap.createBitmap(source.argb(md, dk, sp), source.width, source.height, Bitmap.Config.ARGB_8888).asImageBitmap()
 
     // ---- into a coloring picture ----
 
     /**
-     * "Use it": the lines worked out at full size and fitted into a picture the canvas's size (lying
-     * down or standing up as the scan does), which opens as a new drawing; its layers are made
-     * before it shows ([finishSetup]).
+     * "Use it": the lines (or, with Keep my colors, the colours) worked out at full size and fitted
+     * into a picture the canvas's size (lying down or standing up as the scan does), which opens as
+     * a new drawing; its layers are made before it shows ([finishSetup]).
      */
     fun use() {
         if (stage != Stage.PREVIEW) return
@@ -317,10 +350,11 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         stage = Stage.MAKING
         val dk = darker
         val sp = specks
+        val md = mode
         scope.launch {
             val file = withContext(Dispatchers.Default) {
                 try {
-                    canvasPicture(picture, dk, sp)
+                    canvasPicture(picture, md, dk, sp)
                 } catch (e: Throwable) {
                     AppLog.e(TAG, "the coloring picture couldn't be made", e)
                     null
@@ -331,6 +365,7 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
                 vm.message = "Oops, that didn't work. Try again."
                 return@launch
             }
+            setupMode = md // M5
             setupPending = true
             vm.newFromPicture(Uri.fromFile(file))
             val opened = withTimeoutOrNull(OPEN_WAIT_MS) { snapshotFlow { vm.screen }.first { it == Screen.CANVAS } }
@@ -347,11 +382,10 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         }
     }
 
-    /** The lines of [picture] at full size, fitted into a transparent picture the canvas's size, as a PNG file in the cache. */
-    private fun canvasPicture(picture: Bitmap, dk: Float, sp: Float): File {
-        val d = PaperToLines.darkness(pixels(picture), picture.width, picture.height)
-        val colors = PaperToLines.colors(PaperToLines.lines(d, dk, sp))
-        val lines = Bitmap.createBitmap(colors, d.width, d.height, Bitmap.Config.ARGB_8888)
+    /** The lines (or colours, as [md] says) of [picture] at full size, fitted into a transparent picture the canvas's size, as a PNG file in the cache. */
+    private fun canvasPicture(picture: Bitmap, md: ScanMode, dk: Float, sp: Float): File {
+        val colors = ScanSource(pixels(picture), picture.width, picture.height).argb(md, dk, sp)
+        val lines = Bitmap.createBitmap(colors, picture.width, picture.height, Bitmap.Config.ARGB_8888)
         val (cw, ch) = PaperToLines.canvasFor(picture.width, picture.height, screenWidth, screenHeight)
         val at = PaperToLines.fit(lines.width, lines.height, cw, ch)
         val canvas = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
@@ -366,42 +400,57 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
     }
 
     /**
-     * The new drawing's one layer (the lines) becomes Outline, the reference layer, locked, with
-     * Background and Color made below it; Color is current, so he can color at once. Called before
-     * the drawing screen shows (its canvas not made yet), so none of it is an undo step.
+     * The new drawing's one layer (the scan) made into what was chosen ([ScanSetup.run]): with Just
+     * my lines, Outline, the reference layer, locked, with Background and Color made below it,
+     * Color current; with Keep my colors (M5), the locked bottom layer of a plain drawing, a blank
+     * layer above it current. Called before the drawing screen shows (its canvas not made yet), so
+     * none of it is an undo step.
      */
     fun finishSetup() {
         if (!setupPending) return
         setupPending = false
         val s = vm.session ?: return
+        val md = setupMode
         try {
-            val start = s.layers()
-            if (start.size != 1) {
-                AppLog.i(TAG, "a scanned picture had ${start.size} layers: left as it is")
-                return
-            }
-            val lines = start.first().id
-            s.selectLayer(lines)
-            val background = s.addLayer()
-            if (background == 0uL) error("no room for another layer")
-            val color = s.addLayer()
-            if (color == 0uL) error("no room for another layer")
-            // the lines to the top (from the bottom, without them: Background, Color, then the lines)
-            if (!s.moveLayer(lines, 2u)) AppLog.i(TAG, "the lines didn't move to the top")
-            s.renameLayer(background, ColoringLayer.BACKGROUND.label)
-            s.renameLayer(color, ColoringLayer.COLOR.label)
-            s.renameLayer(lines, ColoringLayer.OUTLINE.label)
-            s.setLayerReference(lines, true)
-            // as the Color button leaves it: the Outline locked, so his lines can't be changed by accident
-            s.setLayerLocked(lines, true)
-            s.selectLayer(color)
+            val made = ScanSetup.run(md, SessionSteps(s)) { AppLog.i(TAG, it) }
+            if (!made) AppLog.i(TAG, "a scanned picture had ${s.layers().size} layers: left as it is")
+            // M5: a plain drawing starts with the default brush in black, as "New drawing" does
+            if (made && md == ScanMode.COLORS) freshDrawing = true
         } catch (e: Exception) {
-            AppLog.e(TAG, "making a coloring picture of the scan failed", e)
-            vm.message = "Oops, the coloring picture didn't work. Try again."
+            AppLog.e(TAG, "making a drawing of the scan failed", e)
+            vm.message = if (md == ScanMode.LINES) "Oops, the coloring picture didn't work. Try again." else "Oops, that didn't work. Try again."
         } finally {
             vm.refresh()
         }
         if (vm.canUndo) AppLog.i(TAG, "making the scanned picture left undo steps")
+    }
+
+    /** M5: whether the drawing just opened is a plain drawing made from a scan (asked once, as it opens: see KidEngine.canvasOpened). */
+    fun takeFreshDrawing(): Boolean = freshDrawing.also { freshDrawing = false }
+
+    /** The engine's session's layer calls, for [ScanSetup]. */
+    private class SessionSteps(private val s: CanvasSession) : LayerSteps {
+        override fun ids(): List<ULong> = s.layers().map { it.id }
+
+        override fun select(id: ULong) {
+            s.selectLayer(id)
+        }
+
+        override fun add(): ULong = s.addLayer()
+
+        override fun move(id: ULong, index: UInt): Boolean = s.moveLayer(id, index)
+
+        override fun rename(id: ULong, name: String) {
+            s.renameLayer(id, name)
+        }
+
+        override fun reference(id: ULong, on: Boolean) {
+            s.setLayerReference(id, on)
+        }
+
+        override fun lock(id: ULong, on: Boolean) {
+            s.setLayerLocked(id, on)
+        }
     }
 
     // ---- pictures ----

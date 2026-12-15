@@ -44,6 +44,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     val scan = KidScan(vm, app) // M4: scan a paper drawing into a coloring picture (KidScan.kt)
 
+    val history = KidHistory(vm, this) // M6: the history strip's pictures, and going back to one (KidHistory.kt)
+
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
 
@@ -172,9 +174,15 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val canUndo: Boolean get() = vm.canUndo
     val canRedo: Boolean get() = vm.canRedo
 
-    fun undo() = coloring.undo() // M2: in a coloring picture a layer switch goes back with its stroke
+    fun undo() {
+        coloring.undo() // M2: in a coloring picture a layer switch goes back with its stroke
+        history.poke() // M6: the strip follows at once
+    }
 
-    fun redo() = coloring.redo() // M2
+    fun redo() {
+        coloring.redo() // M2
+        history.poke() // M6
+    }
 
     val erasing: Boolean get() = vm.tool == ToolKind.ERASE
 

@@ -69,6 +69,19 @@ class FlipBookTest {
         assertEquals(listOf(0, 1, 2, 1), FlipBook.movieOrder(listOf(0, 1, 2), pingPong = true))
     }
 
+    /** B17: the GIF and the video share one order; a hold keeps its length both ways, as the player plays the timeline's places. */
+    @Test
+    fun aSavedMovieKeepsHoldsAndFollowsPingPong() {
+        // frame 1 held 3× (the engine's play order lists it three times)
+        val played = listOf(0, 1, 1, 1, 2)
+        assertEquals(listOf(0, 1, 1, 1, 2), FlipBook.movieOrder(played, pingPong = false))
+        assertEquals(listOf(0, 1, 1, 1, 2, 1, 1, 1), FlipBook.movieOrder(played, pingPong = true))
+        // each place shows for one frame's time: 8 places at 12 a second is two thirds of a second, then it loops
+        assertEquals(8, FlipBook.movieOrder(played, pingPong = true).size)
+        // the last frame held: shown at the turn as often as the player shows it there (its places out and back)
+        assertEquals(listOf(0, 1, 2, 2, 2, 2, 2, 1), FlipBook.movieOrder(listOf(0, 1, 2, 2, 2), pingPong = true))
+    }
+
     @Test
     fun aMovieIsAtMost1280Across() {
         assertEquals(1280, FlipBook.movieSide(2400, 1600))

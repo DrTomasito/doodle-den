@@ -9,6 +9,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use procraft_engine::document::LayerId;
 use procraft_engine::fill::{self, Flood};
+use procraft_engine::gaps;
 use procraft_engine::geom::{IRect, Vec2};
 use procraft_engine::selection::Mask;
 
@@ -108,6 +109,9 @@ pub(crate) struct Pour {
     shown_region: Option<[u32; 4]>,
     /// What it last poured, as the flood reached (within the selection).
     shown_mask: Option<Mask>,
+    /// The widest gap in the lines the flood doesn't go through, closed here as it is shown (see
+    /// [`gaps::close`]); 0, none (the plugins on the fill hook may close them as it ends).
+    gap: u32,
     /// The flood as a plugin left it, once one has.
     closed: Option<Mask>,
     /// Being finished by a plugin: nothing more changes it.
@@ -130,9 +134,14 @@ impl Pour {
             let (mut m, mut within) = match &self.closed {
                 Some(closed) => (closed.clone(), None),
                 None => {
-                    let (m, within) = flood.mask_bounded(threshold);
+                    let (mut m, within) = flood.mask_bounded(threshold);
                     if within.or_else(|| m.bounds()).is_some_and(|r| self.outgrows(r)) {
                         return Err(Outgrown);
+                    }
+                    // what it took through a small gap in the lines is given up, as a Stay
+                    // Inside stroke gives it up (what stays is within what it took)
+                    if self.gap > 0 {
+                        gaps::close(&mut m, flood.seed(), self.gap);
                     }
                     (m, within)
                 }
@@ -825,6 +834,7 @@ impl CanvasSession {
             shown: thousandths(threshold),
             shown_region: None,
             shown_mask: None,
+            gap: st.stay_inside.fill_gap(w, h),
             closed: None,
             finishing: None,
         };
@@ -913,6 +923,10 @@ impl CanvasSession {
     fn finish_pour(&self, st: &mut State, name: &Option<String>) -> bool {
         let Some(hooks) = st.hooks.clone().filter(|hooks| hooks.fill_mask()) else { return false };
         let Some(pour) = st.pour.as_mut() else { return false };
+        // (its gaps closed as it was shown: the plugins' closing would start again from the flood)
+        if pour.gap > 0 {
+            return false;
+        }
         let threshold = pour.shown as f32 / 1000.0;
         let Some(flood) = pour.flood.as_ref() else { return false };
         let (mask, seed) = (flood.mask(threshold), flood.seed());
@@ -969,6 +983,74 @@ pub(crate) mod tests {
             assert_eq!(closed.data[y * 100 + 24], 90);
         }
         assert_eq!(closed.data.iter().filter(|&&v| v > 0).count(), 27);
+    }
+
+    /// A pour on a transparent layer `w` x `h`, measured on `lines` (premultiplied RGBA8), from
+    /// `seed`, keeping out of gaps up to `gap`.
+    fn pour_on(lines: Vec<u8>, (w, h): (u32, u32), seed: (u32, u32), gap: u32) -> Pour {
+        let mut pour = Pour {
+            layer: LayerId(1),
+            canvas: (w, h),
+            area: [0, 0, w, h],
+            kept_to_area: false,
+            measured_on: Measured::Reference(LayerId(2)),
+            before: vec![0; (w * h * 4) as usize],
+            flood: None,
+            elsewhere: Some(lines),
+            colour: [1.0, 0.0, 0.0],
+            selection: None,
+            alpha_lock: false,
+            shown: 500,
+            shown_region: None,
+            shown_mask: None,
+            gap,
+            closed: None,
+            finishing: None,
+        };
+        pour.measure(seed);
+        pour
+    }
+
+    /// A transparent `w` x `h` picture with a black box's outline 4 pixels thick from (`x0`, `y0`)
+    /// to (`x1`, `y1`), its left side stopping `short` pixels below the top side.
+    fn box_lines((w, h): (u32, u32), (x0, y0, x1, y1): (u32, u32, u32, u32), short: u32) -> Vec<u8> {
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let mut ink = |x: u32, y: u32| {
+            let i = ((y * w + x) * 4) as usize;
+            px[i..i + 4].copy_from_slice(&[0, 0, 0, 255]);
+        };
+        for t in 0..4 {
+            for x in x0..=x1 {
+                ink(x, y0 + t);
+                ink(x, y1 - t);
+            }
+            for y in y0..=y1 {
+                if y >= y0 + 4 + short || y > y1 - 4 {
+                    ink(x0 + t, y);
+                }
+                ink(x1 - t, y);
+            }
+        }
+        px
+    }
+
+    #[test]
+    fn a_fill_keeps_out_of_a_small_gap_in_its_lines_when_told_to() {
+        let size = (200, 120);
+        let lines = box_lines(size, (40, 20, 120, 100), 10);
+        let taken = |gap| {
+            let mut pour = pour_on(lines.clone(), size, (80, 60), gap);
+            assert!(pour.pour_region(0.5, false).is_ok());
+            let m = pour.shown_mask.expect("a mask");
+            (m.data[60 * 200 + 80], m.data[60 * 200 + 180], m.data[110 * 200 + 10])
+        };
+        // left alone, it goes through the gap and over the picture
+        let (inside, right, below) = taken(0);
+        assert!(inside > 0 && right > 0 && below > 0);
+        // keeping out of gaps of 20, it keeps to the box
+        let (inside, right, below) = taken(20);
+        assert!(inside > 0, "the box is filled");
+        assert_eq!((right, below), (0, 0), "nothing outside it");
     }
 
     #[test]

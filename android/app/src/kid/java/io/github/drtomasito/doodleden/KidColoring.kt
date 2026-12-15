@@ -223,6 +223,9 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     internal fun follow(w: Wanted) {
         if (w.endFill) vm.endFilling()
         runCatching { vm.session?.setStayInside(w.stayInside) }.onFailure { AppLog.e(TAG, "Stay inside couldn't be set", it) }
+        // the fill keeps out of the same small gaps in the lines as the Stay inside brush, closed
+        // by the engine (the plugin's closing let fills through on the tablet, B29)
+        runCatching { vm.session?.setFillClosesGaps(true) }.onFailure { AppLog.e(TAG, "the fill's gap closing couldn't be set", it) }
     }
 
     // ---- a stroke stopped by a hidden or locked layer ----

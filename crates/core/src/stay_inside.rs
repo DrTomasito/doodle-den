@@ -47,6 +47,9 @@ pub(crate) struct StayInside {
     held: Option<Held>,
     /// The reference layer's pixels as last read.
     source: Option<Source>,
+    /// A fill keeps out of the gaps in its lines a stroke does (see [`gap_for`]), closed by the
+    /// engine as it pours, whatever the plugins on the fill hook would do.
+    fill_gaps: bool,
 }
 
 /// What the canvas's selection was before a stroke's region took its place.
@@ -66,6 +69,12 @@ struct Source {
 }
 
 impl StayInside {
+    /// The widest gap in its lines a fill on a `width` x `height` picture doesn't go through, in
+    /// pixels: a stroke's (see [`gap_for`]) with fills kept out of gaps, else none (0).
+    pub(crate) fn fill_gap(&self, width: u32, height: u32) -> u32 {
+        if self.fill_gaps { gap_for(width, height) } else { 0 }
+    }
+
     /// Whether the open stroke keeps to a region: the canvas's selection is the region meanwhile,
     /// and shows nothing.
     pub(crate) fn confines(&self) -> bool {
@@ -172,6 +181,14 @@ impl CanvasSession {
         if !on {
             st.stay_inside.source = None;
         }
+    }
+
+    /// Fills keep out of small gaps in the lines (`on`), as Stay Inside's strokes do: a fill
+    /// doesn't go through a gap up to the same width (1% of the picture's longer side), and keeps
+    /// to the area nearest where it was poured. Closed by the engine as the fill is shown; the
+    /// plugins on the fill hook then have no say. Off as a session starts. Kept for the session.
+    pub fn set_fill_closes_gaps(&self, on: bool) {
+        self.shared.lock().stay_inside.fill_gaps = on;
     }
 
     /// Whether Stay Inside is on (see [`CanvasSession::set_stay_inside`]).
@@ -311,6 +328,15 @@ mod tests {
         let stay = StayInside::default();
         assert!(!stay.on);
         assert!(!stay.confines());
+    }
+
+    #[test]
+    fn a_fill_keeps_out_of_a_stroke_s_gaps_only_once_told_to() {
+        let mut stay = StayInside::default();
+        assert_eq!(stay.fill_gap(2000, 1200), 0, "left to the plugins as a session starts");
+        stay.fill_gaps = true;
+        assert_eq!(stay.fill_gap(2000, 1200), gap_for(2000, 1200));
+        assert_eq!(stay.fill_gap(2400, 1600), 24);
     }
 
     #[test]

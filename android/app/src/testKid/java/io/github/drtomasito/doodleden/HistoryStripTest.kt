@@ -1,8 +1,10 @@
 package io.github.drtomasito.doodleden
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -43,11 +45,14 @@ class HistoryStripTest {
     private val picked = mutableListOf<Int>()
     private var closed = 0
 
+    /** A plain picture (made as Robolectric can: ImageBitmap's own maker asks for a colour space it lacks). */
+    private fun picture(): ImageBitmap = Bitmap.createBitmap(200, 130, Bitmap.Config.ARGB_8888).asImageBitmap()
+
     /** [count] pictures, the last one now (its picture still being taken if [lastTaken] is false). */
     private fun show(count: Int, lastTaken: Boolean = true) {
         val cards = (0 until count).map { i ->
             val now = i == count - 1
-            HistoryCard<ImageBitmap>(index = i, key = i.toLong(), picture = if (now && !lastTaken) null else ImageBitmap(200, 130), current = now)
+            HistoryCard<ImageBitmap>(index = i, key = i.toLong(), picture = if (now && !lastTaken) null else picture(), current = now)
         }
         compose.setContent {
             HistoryOverlay(cards, top = 100.dp, onPick = { picked += it.index }, onClose = { closed++ })

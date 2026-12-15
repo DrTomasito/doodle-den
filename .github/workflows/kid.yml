@@ -138,11 +138,27 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
           (cd dist && sha256sum *.apk >SHA256SUMS.txt)
 
+      # a branch build carries the family's own name for the app (KID_APP_NAME), and anyone signed
+      # in to GitHub can download a public repository's artifacts: so what is kept is locked with a
+      # key only the repository's secrets and the coordinator's laptop hold (TJ, 15 Dec). Unlocked
+      # on the laptop with tools/get-artifact.sh.
+      - name: Lock the build
+        env:
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+        run: |
+          if [ -z "$ARTIFACT_KEY" ]; then
+            echo "::error::No ARTIFACT_KEY secret: the build isn't kept unlocked"
+            exit 1
+          fi
+          mkdir -p locked
+          tar -cf - dist | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARTIFACT_KEY -out locked/kid-apk.tar.enc
+
       - uses: actions/upload-artifact@v4
         with:
           name: kid-apk
-          path: dist/*
+          path: locked/kid-apk.tar.enc
           if-no-files-found: error
+          retention-days: 14
 
       # the Android jar the screens' tests run on (Robolectric fetches it from Maven Central into
       # ~/.m2 on a first run, and Maven Central at times answers "too many requests"): kept between runs
@@ -168,13 +184,24 @@ jobs:
           }
           kid_tests || { echo "::warning::the kid tests failed once; trying again"; sleep 20; kid_tests; }
 
+      - name: Lock the test reports
+        if: failure()
+        env:
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+        run: |
+          mkdir -p locked
+          if [ -d android/app/build/reports/tests ] && [ -n "$ARTIFACT_KEY" ]; then
+            tar -cf - -C android/app/build/reports tests | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARTIFACT_KEY -out locked/kid-test-reports.tar.enc
+          fi
+
       - name: Keep the test reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: kid-test-reports
-          path: android/app/build/reports/tests/
+          path: locked/kid-test-reports.tar.enc
           if-no-files-found: ignore
+          retention-days: 14
 
       - name: Publish the release
         if: ${{ github.ref_type == 'tag' }}
@@ -210,7 +237,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: kid-apk
-          path: dist
+          path: locked
+
+      - name: Unlock the build
+        env:
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ARTIFACT_KEY -in locked/kid-apk.tar.enc | tar -xf -
 
       - name: Let the emulator use KVM
         run: |
@@ -233,12 +265,22 @@ jobs:
           emulator-options: -no-window -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect -camera-back none -camera-front none
           script: python3 .github/kid/smoke.py dist kid-screens
 
+      # (the screenshots and the log show the app's name on the tablet: locked as the build is)
+      - name: Lock the screenshots and the log
+        if: always()
+        env:
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+        run: |
+          mkdir -p locked
+          if [ -d kid-screens ] && [ -n "$ARTIFACT_KEY" ]; then
+            tar -cf - kid-screens | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARTIFACT_KEY -out locked/kid-screens.tar.enc
+          fi
+
       - name: Keep the screenshots and the log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: kid-screens
-          path: kid-screens/
+          path: locked/kid-screens.tar.enc
           if-no-files-found: ignore
-          # (a branch build's screenshots show the app's name on the tablet: kept only a week)
           retention-days: 7

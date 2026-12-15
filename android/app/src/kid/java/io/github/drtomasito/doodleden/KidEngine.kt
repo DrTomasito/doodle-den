@@ -401,6 +401,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         drewSinceOpen = false
         copiedRevision = revision()
         runCatching { setUpEraser() }
+        if (scan.takeFreshDrawing()) wantDefaultBrush = true // M5: a scan kept in its colours starts as a new drawing does
         if (wantDefaultBrush) {
             wantDefaultBrush = false
             chooseBrush(KidBrushes.DEFAULT)

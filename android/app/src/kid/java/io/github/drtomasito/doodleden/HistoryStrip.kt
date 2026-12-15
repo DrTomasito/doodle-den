@@ -49,8 +49,8 @@ import androidx.compose.ui.unit.sp
 
 /** The History button, beside Undo and Redo: greyed with nowhere else to go, filled while its strip is open. */
 @Composable
-internal fun HistoryButton(enabled: Boolean, open: Boolean, onClick: () -> Unit) {
-    KidToolButton("History", KidGlyph.HISTORY, selected = open, enabled = enabled || open, onClick = onClick)
+internal fun HistoryButton(enabled: Boolean, open: Boolean, width: Dp = 84.dp, onClick: () -> Unit) {
+    KidToolButton("History", KidGlyph.HISTORY, selected = open, enabled = enabled || open, width = width, onClick = onClick)
 }
 
 /** The open drawing's history strip under the top bar, [topPx] window pixels from the screen's top. */

@@ -10,6 +10,9 @@ coloring picture (one stroke, Color, Fill and a fill tap), New flip book (Add Fr
 grown-ups' panel with Credits and licences (closed once with the system's Back and once with its
 own Back button). A screenshot of each screen goes into the screenshots folder, the log beside it.
 
+The live canvas comes out black or blank in the emulator's screenshots (its software graphics),
+though what is drawn is there: the home screen's cards, read from the saved drawings, show it.
+
 Fails (exit 1) if the app crashes, shows "isn't responding", or its home screen never shows. A
 screen that can't be reached is a warning: its screenshot shows what there was instead. A blank
 canvas is no failure (the emulator may not draw the engine's canvas); the screenshots tell.
@@ -59,8 +62,8 @@ def shot(name: str) -> None:
 
 
 class Node:
-    def __init__(self, text: str, desc: str, pkg: str, bounds: tuple[int, int, int, int]):
-        self.text, self.desc, self.pkg, self.bounds = text, desc, pkg, bounds
+    def __init__(self, text: str, desc: str, pkg: str, bounds: tuple[int, int, int, int], enabled: bool = True):
+        self.text, self.desc, self.pkg, self.bounds, self.enabled = text, desc, pkg, bounds, enabled
 
     @property
     def label(self) -> str:
@@ -93,7 +96,7 @@ def nodes() -> list[Node]:
                     continue
                 x1, y1, x2, y2 = map(int, b.groups())
                 if x2 > x1 and y2 > y1:
-                    found.append(Node(unescape(t.group(1)) if t else "", unescape(d.group(1)) if d else "", c.group(1) if c else "", (x1, y1, x2, y2)))
+                    found.append(Node(unescape(t.group(1)) if t else "", unescape(d.group(1)) if d else "", c.group(1) if c else "", (x1, y1, x2, y2), ' enabled="false"' not in n))
             return found
         time.sleep(2)
     return []
@@ -169,6 +172,18 @@ def tap(label: str, seconds: float = 30) -> bool:
 def stroke(x1: int, y1: int, x2: int, y2: int) -> None:
     shell("input", "stylus", "swipe", str(x1), str(y1), str(x2), str(y2), "500")
     time.sleep(2)
+
+
+def drawn_stroke(x1: int, y1: int, x2: int, y2: int, what: str) -> None:
+    """A pen stroke that should make an undo step: drawn again once if Undo stays greyed (the first
+    canvas after a start can take a moment on the emulator); a warning if it never does."""
+    for _ in range(2):
+        stroke(x1, y1, x2, y2)
+        undo = find("Undo", nodes())
+        if undo is None or undo.enabled:
+            return
+        time.sleep(5)
+    warnings.append(f"{what}: the pen stroke made no undo step")
 
 
 def screen_size() -> tuple[int, int]:
@@ -261,7 +276,7 @@ def walk() -> None:
     step("New drawing, one stroke")
     if open_new("New drawing"):
         shot("drawing-new")
-        stroke(cx - 300, cy - 100, cx + 300, cy + 120)
+        drawn_stroke(cx - 300, cy - 100, cx + 300, cy + 120, "New drawing")
         shot("drawing-stroke")
         go_home()
         shot("home-after-drawing")
@@ -293,7 +308,7 @@ def walk() -> None:
     step("New flip book: Add Frame")
     if open_new("New flip book"):
         shot("flipbook-new")
-        stroke(cx - 200, cy, cx + 200, cy)
+        drawn_stroke(cx - 200, cy, cx + 200, cy, "New flip book")
         if tap("Add Frame"):
             time.sleep(2)
             shot("flipbook-added-frame")

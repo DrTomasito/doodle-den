@@ -205,7 +205,7 @@ private val STRIP_LAYER_WIDTH = 108.dp
 
 /** A big button as the kid screens have them (see KidToolButton), its picture drawn by [icon] in the ink given. */
 @Composable
-private fun ColoringButton(
+internal fun ColoringButton(
     label: String,
     selected: Boolean,
     width: Dp,
@@ -329,7 +329,7 @@ private fun DrawScope.drawBucket(ink: Color, paint: Color) {
 }
 
 /** Stay inside: a ring of lines with the paint kept inside it. */
-private fun DrawScope.drawStayInside(ink: Color, paint: Color) {
+internal fun DrawScope.drawStayInside(ink: Color, paint: Color) {
     val c = Offset(size.width / 2f, size.height / 2f)
     drawCircle(paint, size.minDimension * 0.30f, c)
     drawCircle(ink, size.minDimension * 0.42f, c, style = line())

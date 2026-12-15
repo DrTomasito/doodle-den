@@ -161,6 +161,19 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     var stayInsideSwitch by mutableStateOf(true)
         private set
 
+    /**
+     * Stay inside on an ordinary drawing (not a coloring picture or a flip book): each stroke keeps
+     * between the lines of what it starts in, reading the whole picture (off at first; kept while
+     * the app runs).
+     */
+    var drawingStayInside by mutableStateOf(false)
+        private set
+
+    /** Stay inside tapped on an ordinary drawing. */
+    fun toggleDrawingStayInside() {
+        drawingStayInside = !drawingStayInside
+    }
+
     /** Stay inside tapped; while filling it leaves Fill and stays on (polish: see [ColoringRules.tapStayInside]). */
     fun toggleStayInside() {
         val wasFilling = filling
@@ -204,11 +217,18 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     /** The paint colour, sRGB 0xRRGGBB. */
     val paintColor: Int get() = engine.color
 
-    /** What the engine should be doing now: Stay inside on or off, and whether Fill is left on a layer it isn't for. */
-    internal data class Wanted(val stayInside: Boolean, val endFill: Boolean)
+    /**
+     * What the engine should be doing now: Stay inside on or off, whether Fill is left on a layer it
+     * isn't for, and whether Stay inside keeps to what shows (an ordinary drawing, with no Outline).
+     */
+    internal data class Wanted(val stayInside: Boolean, val endFill: Boolean, val onWhatShows: Boolean = false)
 
     internal fun wanted(): Wanted {
-        val p = picture ?: return Wanted(stayInside = false, endFill = false)
+        val p = picture ?: return Wanted(
+            stayInside = ColoringRules.drawingStayInside(drawingStayInside, engine.flip.isFlipBook),
+            endFill = false,
+            onWhatShows = true,
+        )
         val tool = when {
             filling -> ColoringTool.FILL
             vm.tool == ToolKind.ERASE -> ColoringTool.ERASER
@@ -222,6 +242,7 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
 
     internal fun follow(w: Wanted) {
         if (w.endFill) vm.endFilling()
+        runCatching { vm.session?.setStayInsideOnWhatShows(w.onWhatShows) }.onFailure { AppLog.e(TAG, "Stay inside on the picture couldn't be set", it) }
         runCatching { vm.session?.setStayInside(w.stayInside) }.onFailure { AppLog.e(TAG, "Stay inside couldn't be set", it) }
         // the fill keeps out of the same small gaps in the lines as the Stay inside brush, closed
         // by the engine (the plugin's closing let fills through on the tablet, B29)

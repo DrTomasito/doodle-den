@@ -84,6 +84,17 @@ class ColoringRulesTest {
     }
 
     @Test
+    fun anOrdinaryDrawingStaysInsideWithItsSwitchOnAndAFlipBookNever() {
+        assertEquals(true, ColoringRules.drawingStayInside(switchOn = true, flipBook = false))
+        assertEquals(false, ColoringRules.drawingStayInside(switchOn = false, flipBook = false))
+        assertEquals(false, ColoringRules.drawingStayInside(switchOn = true, flipBook = true))
+        // the button: on an ordinary drawing only (a coloring picture has its own on its bar)
+        assertEquals(true, ColoringRules.drawingStayInsideOffered(coloringPicture = false, flipBook = false))
+        assertEquals(false, ColoringRules.drawingStayInsideOffered(coloringPicture = true, flipBook = false))
+        assertEquals(false, ColoringRules.drawingStayInsideOffered(coloringPicture = false, flipBook = true))
+    }
+
+    @Test
     fun fillShowsOnColorAndBackgroundAndStayInsideOnColor() {
         assertFalse(ColoringRules.fillOffered(ColoringLayer.OUTLINE))
         assertTrue(ColoringRules.fillOffered(ColoringLayer.COLOR))

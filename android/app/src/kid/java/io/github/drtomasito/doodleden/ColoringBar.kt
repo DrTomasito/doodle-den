@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import kotlin.math.PI
@@ -66,6 +68,13 @@ internal fun ColoringGate(coloring: KidColoring, content: @Composable () -> Unit
     if (coloring.setupPending) {
         // (before the canvas view is made: so making the layers is no undo step)
         LaunchedEffect(Unit) { coloring.finishSetup() }
+        Box(Modifier.fillMaxSize().background(Kid.Surround))
+        return
+    }
+    if (coloring.sketchPending) {
+        // M8: a coloring picture without its Sketch layer (new, scanned, or made before it) gets
+        // one, before the canvas view is made: so making it is no undo step
+        LaunchedEffect(Unit) { coloring.addSketch() }
         Box(Modifier.fillMaxSize().background(Kid.Surround))
         return
     }
@@ -95,7 +104,7 @@ internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier, h
     val picture = coloring.picture ?: return
     ColoringPanel(
         current = picture.current,
-        hidden = ColoringLayer.entries.filter { !picture.layer(it).visible }.toSet(),
+        hidden = ColoringLayer.entries.filter { picture.layer(it)?.visible == false }.toSet(), // M8: ?. (no Sketch yet)
         filling = coloring.filling,
         stayInside = coloring.stayInsideSwitch,
         paint = rgbColor(coloring.paintColor),
@@ -105,6 +114,7 @@ internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier, h
         onStayInside = coloring::toggleStayInside,
         modifier = modifier,
         horizontal = horizontal,
+        layers = picture.layers, // M8
     )
 }
 
@@ -124,10 +134,12 @@ internal fun ColoringStrip(coloring: KidColoring) {
 }
 
 /**
- * The three layer buttons, top to bottom as the layers lie, each with its eye; then Fill (on Color
- * and Background) and the Stay inside switch (on Color). A column (beside the canvas, the tablet
- * lying down), or if [horizontal] one strip left to right (along the bottom, the tablet upright):
- * it fits an 800dp-wide screen, and scrolls only if a screen is narrower still.
+ * The layer buttons (M8: four, with the Sketch), top to bottom as the layers lie, each with its
+ * eye; then Fill (on Color and Background) and the Stay inside switch (on Color). A column (beside
+ * the canvas, the tablet lying down), its buttons shorter where the height is short (down to 56dp,
+ * then it scrolls); or if [horizontal] a strip left to right (along the bottom, the tablet
+ * upright), with the tools on a second row where the width is short (scrolling only if a screen
+ * is narrower still). [layers]: the buttons there are (a picture without its Sketch yet has three).
  */
 @Composable
 internal fun ColoringPanel(
@@ -142,66 +154,87 @@ internal fun ColoringPanel(
     onStayInside: () -> Unit,
     modifier: Modifier = Modifier,
     horizontal: Boolean = false,
+    layers: List<ColoringLayer> = ColoringLayer.entries, // M8
 ) {
+    val fill = ColoringRules.fillOffered(current)
+    val stay = ColoringRules.stayInsideOffered(current)
+    // a layer's button and its eye, side by side
+    val layerButtons: @Composable (ColoringLayer, Dp, Dp) -> Unit = { which, width, height ->
+        Row(horizontalArrangement = Arrangement.spacedBy(if (horizontal) STRIP_INNER_GAP else ColoringBarSizes.GAP.dp), verticalAlignment = Alignment.CenterVertically) {
+            ColoringButton(which.label, selected = current == which, faded = which in hidden, width = width, height = height, onClick = { onPick(which) }) { ink ->
+                drawLayerIcon(which, ink, paint, chosen = current == which)
+            }
+            EyeButton(which, shown = which !in hidden, height = height) { onEye(which) }
+        }
+    }
     if (horizontal) {
         // polish: the strip, for a tablet held upright
-        KidPanel(modifier) {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (which in ColoringLayer.entries) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        ColoringButton(which.label, selected = current == which, faded = which in hidden, width = STRIP_LAYER_WIDTH, onClick = { onPick(which) }) { ink ->
-                            drawLayerIcon(which, ink, paint)
-                        }
-                        EyeButton(which, shown = which !in hidden) { onEye(which) }
+        BoxWithConstraints(modifier) {
+            val toolWidths = listOfNotNull(STRIP_FILL.value.takeIf { fill }, STRIP_STAY_INSIDE.value.takeIf { stay })
+            val oneRow = ColoringBarSizes.stripOneRow(maxWidth.value, layers.size, toolWidths) // M8
+            val tools: @Composable (Boolean) -> Unit = { divider ->
+                if (divider && (fill || stay)) Box(Modifier.width(2.dp).height(56.dp).background(Kid.Line))
+                if (fill) ColoringButton("Fill", selected = filling, width = STRIP_FILL, onClick = onFill) { ink -> drawBucket(ink, paint) }
+                if (stay) {
+                    ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = STRIP_STAY_INSIDE, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                }
+            }
+            KidPanel {
+                Column(verticalArrangement = Arrangement.spacedBy(ColoringBarSizes.GAP.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(ColoringBarSizes.GAP.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (which in layers) layerButtons(which, STRIP_LAYER_WIDTH, 72.dp)
+                        if (oneRow) tools(true)
                     }
-                }
-                if (ColoringRules.fillOffered(current) || ColoringRules.stayInsideOffered(current)) {
-                    Box(Modifier.width(2.dp).height(56.dp).background(Kid.Line))
-                }
-                if (ColoringRules.fillOffered(current)) {
-                    ColoringButton("Fill", selected = filling, width = 96.dp, onClick = onFill) { ink -> drawBucket(ink, paint) }
-                }
-                if (ColoringRules.stayInsideOffered(current)) {
-                    ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 112.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                    // M8: four layers leave the tools too little room on a narrow screen: a row of their own
+                    if (!oneRow && (fill || stay)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(ColoringBarSizes.GAP.dp), verticalAlignment = Alignment.CenterVertically) { tools(false) }
+                    }
                 }
             }
         }
         return
     }
-    KidPanel(modifier) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            for (which in ColoringLayer.entries) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ColoringButton(which.label, selected = current == which, faded = which in hidden, width = 132.dp, onClick = { onPick(which) }) { ink ->
-                        drawLayerIcon(which, ink, paint)
-                    }
-                    EyeButton(which, shown = which !in hidden) { onEye(which) }
+    BoxWithConstraints(modifier) {
+        // M8: the buttons as tall as fit the height (the layers', and room for the tools')
+        val rowHeight = ColoringBarSizes.buttonHeight(maxHeight.value, layers.size + COLUMN_TOOL_ROWS).dp
+        KidPanel {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ColoringBarSizes.GAP.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                for (which in layers) layerButtons(which, 132.dp, rowHeight)
+                if (fill || stay) {
+                    Box(Modifier.width(194.dp).height(2.dp).background(Kid.Line))
                 }
-            }
-            if (ColoringRules.fillOffered(current) || ColoringRules.stayInsideOffered(current)) {
-                Box(Modifier.width(194.dp).height(2.dp).background(Kid.Line))
-            }
-            if (ColoringRules.fillOffered(current)) {
-                ColoringButton("Fill", selected = filling, width = 194.dp, onClick = onFill) { ink -> drawBucket(ink, paint) }
-            }
-            if (ColoringRules.stayInsideOffered(current)) {
-                // on: filled with the accent, as a chosen tool is
-                ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 194.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                if (fill) {
+                    ColoringButton("Fill", selected = filling, width = 194.dp, height = rowHeight, onClick = onFill) { ink -> drawBucket(ink, paint) }
+                }
+                if (stay) {
+                    // on: filled with the accent, as a chosen tool is
+                    ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 194.dp, height = rowHeight, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                }
             }
         }
     }
 }
 
-/** A layer button's width on the strip: three of them with their eyes, Fill and Stay inside fit 800dp. */
-private val STRIP_LAYER_WIDTH = 108.dp
+/** A layer button's width on the strip (with its eye beside it). */
+private val STRIP_LAYER_WIDTH = ColoringBarSizes.STRIP_LAYER.dp
+
+/** The gap between a layer button and its eye on the strip. */
+private val STRIP_INNER_GAP = ColoringBarSizes.STRIP_INNER_GAP.dp
+
+/** Fill's and Stay inside's widths on the strip. */
+private val STRIP_FILL = 96.dp
+private val STRIP_STAY_INSIDE = 112.dp
+
+/** The tool buttons the column keeps room for under the layers (Fill and Stay inside; one more as buttons are added). */
+private const val COLUMN_TOOL_ROWS = 2
 
 /** A big button as the kid screens have them (see KidToolButton), its picture drawn by [icon] in the ink given. */
 @Composable
@@ -225,7 +258,8 @@ internal fun ColoringButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Canvas(Modifier.size(height * 0.5f).alpha(if (faded) 0.35f else 1f)) { icon(ink) }
+        // (M8: a smaller picture on a shorter button, so its label still fits)
+        Canvas(Modifier.size(min(height * 0.5f, height - 36.dp)).alpha(if (faded) 0.35f else 1f)) { icon(ink) }
         Spacer(Modifier.height(2.dp))
         Text(label, color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
     }
@@ -233,10 +267,10 @@ internal fun ColoringButton(
 
 /** A layer's eye: open while it shows, shut while it is hidden. */
 @Composable
-private fun EyeButton(which: ColoringLayer, shown: Boolean, onClick: () -> Unit) {
+private fun EyeButton(which: ColoringLayer, shown: Boolean, height: Dp = 72.dp, onClick: () -> Unit) {
     val words = if (shown) "Hide ${which.label}" else "Show ${which.label}"
     Box(
-        Modifier.size(width = 56.dp, height = 72.dp).clip(RoundedCornerShape(18.dp)).background(Kid.Button)
+        Modifier.size(width = 56.dp, height = height).clip(RoundedCornerShape(18.dp)).background(Kid.Button)
             .clickable(role = Role.Button, onClickLabel = words, onClick = onClick)
             .semantics { contentDescription = words },
         contentAlignment = Alignment.Center,
@@ -283,10 +317,11 @@ private fun DrawScope.star(): Path {
     }
 }
 
-/** Outline: a star's lines; Color: the star coloured in; Background: a sky, a sun and a hill. */
-private fun DrawScope.drawLayerIcon(which: ColoringLayer, ink: Color, paint: Color) {
+/** Outline: a star's lines; Sketch: a star roughed out in blue; Color: the star coloured in; Background: a sky, a sun and a hill. */
+private fun DrawScope.drawLayerIcon(which: ColoringLayer, ink: Color, paint: Color, chosen: Boolean = false) {
     when (which) {
         ColoringLayer.OUTLINE -> drawPath(star(), ink, style = line())
+        ColoringLayer.SKETCH -> drawSketchIcon(ink, chosen) // M8
         ColoringLayer.COLOR -> {
             val s = star()
             drawPath(s, paint)

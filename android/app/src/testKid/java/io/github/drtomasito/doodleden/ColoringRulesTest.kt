@@ -60,7 +60,7 @@ class ColoringRulesTest {
     fun theLayersAreMadeBottomUpAsBackgroundColorOutline() {
         assertEquals(listOf("Background", "Color", "Outline"), ColoringRules.MADE_BOTTOM_UP.map { it.label })
         // the buttons go top to bottom as the layers lie
-        assertEquals(listOf("Outline", "Color", "Background"), ColoringLayer.entries.map { it.label })
+        assertEquals(listOf("Outline", "Sketch", "Color", "Background"), ColoringLayer.entries.map { it.label }) // M8
     }
 
     @Test
@@ -68,6 +68,7 @@ class ColoringRulesTest {
         assertEquals(LayerPlan(ColoringLayer.OUTLINE, lockOutline = false), ColoringRules.plan(ColoringLayer.OUTLINE))
         assertEquals(LayerPlan(ColoringLayer.COLOR, lockOutline = true), ColoringRules.plan(ColoringLayer.COLOR))
         assertEquals(LayerPlan(ColoringLayer.BACKGROUND, lockOutline = true), ColoringRules.plan(ColoringLayer.BACKGROUND))
+        assertEquals(LayerPlan(ColoringLayer.SKETCH, lockOutline = true), ColoringRules.plan(ColoringLayer.SKETCH)) // M8
     }
 
     @Test
@@ -103,6 +104,9 @@ class ColoringRulesTest {
         assertTrue(ColoringRules.stayInsideOffered(ColoringLayer.COLOR))
         assertFalse(ColoringRules.stayInsideOffered(ColoringLayer.OUTLINE))
         assertFalse(ColoringRules.stayInsideOffered(ColoringLayer.BACKGROUND))
+        // M8: the Sketch is drawn on, never filled, and never kept inside lines
+        assertFalse(ColoringRules.fillOffered(ColoringLayer.SKETCH))
+        assertFalse(ColoringRules.stayInsideOffered(ColoringLayer.SKETCH))
     }
 
     @Test
@@ -173,5 +177,125 @@ class ColoringRulesTest {
         assertFalse(ColoringRules.stayInsideShownOn(filling = true, stayInside = false))
         assertTrue(ColoringRules.stayInsideShownOn(filling = false, stayInside = true))
         assertFalse(ColoringRules.stayInsideShownOn(filling = false, stayInside = false))
+    }
+
+    // ---- M8: the Sketch layer ----
+
+    /** A coloring picture with its Sketch, as the engine lists it: top first. */
+    private fun withSketch(current: String = "Outline", sketchShown: Boolean = true) = listOf(
+        layer(3, "Outline", current = current == "Outline", reference = true),
+        layer(4, "Sketch", current = current == "Sketch", visible = sketchShown),
+        layer(2, "Color", current = current == "Color"),
+        layer(1, "Background", current = current == "Background"),
+    )
+
+    @Test
+    fun aFourthLayerNamedSketchIsPartOfTheColoringPicture() {
+        val p = ColoringRules.detect(withSketch())
+        assertNotNull(p)
+        assertEquals(4uL, p!!.sketch?.id)
+        assertEquals(listOf(ColoringLayer.OUTLINE, ColoringLayer.SKETCH, ColoringLayer.COLOR, ColoringLayer.BACKGROUND), p.layers)
+        assertEquals(ColoringLayer.SKETCH, ColoringRules.detect(withSketch("Sketch"))?.current)
+        assertEquals(4uL, p.layer(ColoringLayer.SKETCH)?.id)
+        // named in any case; a picture from before the Sketch still is one, without it
+        assertNotNull(ColoringRules.detect(withSketch().map { if (it.name == "Sketch") it.copy(name = " SKETCH") else it }))
+        val old = ColoringRules.detect(coloring())
+        assertNull(old!!.sketch)
+        assertNull(old.layer(ColoringLayer.SKETCH))
+        assertEquals(listOf(ColoringLayer.OUTLINE, ColoringLayer.COLOR, ColoringLayer.BACKGROUND), old.layers)
+        // not with a fifth, a second Sketch, or a Sketch that is a group
+        assertNull(ColoringRules.detect(withSketch() + layer(5, "Layer 5")))
+        assertNull(ColoringRules.detect(withSketch() + layer(5, "Sketch")))
+        assertNull(ColoringRules.detect(withSketch().map { if (it.name == "Sketch") it.copy(plain = false) else it }))
+    }
+
+    @Test
+    fun aPictureWithoutItsSketchNeedsOne() {
+        assertTrue(ColoringRules.needsSketch(ColoringRules.detect(coloring())))
+        assertFalse(ColoringRules.needsSketch(ColoringRules.detect(withSketch())))
+        assertFalse(ColoringRules.needsSketch(null))
+    }
+
+    /** The engine's calls as a list of what was done; new layers numbered from 10. */
+    private class FakeSketchSteps(private val room: Boolean = true) : SketchSteps {
+        val done = mutableListOf<String>()
+
+        override fun select(id: ULong) {
+            done += "select $id"
+        }
+
+        override fun addPrivate(): ULong {
+            done += "add private"
+            return if (room) 10uL else 0uL
+        }
+
+        override fun rename(id: ULong, name: String) {
+            done += "rename $id $name"
+        }
+    }
+
+    @Test
+    fun theSketchIsMadeAboveColorAndTheLayerThatWasCurrentStaysSo() {
+        for ((current, back) in listOf("Outline" to 3, "Color" to 2, "Background" to 1)) {
+            val steps = FakeSketchSteps()
+            val id = ColoringRules.addSketch(ColoringRules.detect(coloring(current))!!, steps)
+            assertEquals(10uL, id)
+            assertEquals(listOf("select 2", "add private", "rename 10 Sketch", "select $back"), steps.done)
+        }
+        // with no room for it: nothing renamed, and it says so
+        val full = FakeSketchSteps(room = false)
+        val failed = runCatching { ColoringRules.addSketch(ColoringRules.detect(coloring())!!, full) }
+        assertTrue(failed.isFailure)
+        assertEquals(listOf("select 2", "add private"), full.done)
+        // its steps are setup steps, which Undo never takes back
+        assertTrue(ColoringRules.isSetup("new layer"))
+        assertTrue(ColoringRules.isSetup("rename layer"))
+    }
+
+    @Test
+    fun theSketchAlwaysPaintsInItsLightBlue() {
+        assertEquals(ColoringRules.SKETCH_BLUE, ColoringRules.fixedColor(ColoringLayer.SKETCH))
+        for (other in listOf(ColoringLayer.OUTLINE, ColoringLayer.COLOR, ColoringLayer.BACKGROUND, null)) assertNull(ColoringRules.fixedColor(other))
+        assertEquals(LayerTool("pencil", ColoringRules.SKETCH_BLUE), ColoringRules.defaultTool(ColoringLayer.SKETCH))
+        // read back from the canvas give or take a step, still the blue; anything else isn't
+        assertTrue(ColoringRules.isSketchBlue(ColoringRules.SKETCH_BLUE))
+        assertTrue(ColoringRules.isSketchBlue(ColoringRules.SKETCH_BLUE + 0x010101))
+        assertFalse(ColoringRules.isSketchBlue(0x4DABF7))
+        assertFalse(ColoringRules.isSketchBlue(0x1E1E1E))
+        // pale, but not white: lighter than the sky blue swatch, and blue
+        val b = ColoringRules.SKETCH_BLUE
+        assertTrue((b and 0xFF) > (b shr 16 and 0xFF))
+        assertTrue(b != 0xFFFFFF && KidPalette.none { it.first == b })
+    }
+
+    @Test
+    fun photosLeaveOutTheSketchOnlyWhenItShows() {
+        assertTrue(ColoringRules.photoLeavesOutSketch(ColoringRules.detect(withSketch())))
+        assertFalse(ColoringRules.photoLeavesOutSketch(ColoringRules.detect(withSketch(sketchShown = false))))
+        assertFalse(ColoringRules.photoLeavesOutSketch(ColoringRules.detect(coloring())))
+        assertFalse(ColoringRules.photoLeavesOutSketch(null))
+    }
+
+    @Test
+    fun theColumnsButtonsGetShorterOnAShortScreenButNeverTooSmall() {
+        // plenty of room: as tall as ever
+        assertEquals(72f, ColoringBarSizes.buttonHeight(900f, 6), 0.01f)
+        // a small tablet lying down with the size slider on its own row: shorter, and all of it fits
+        val h = ColoringBarSizes.buttonHeight(440f, 6)
+        assertTrue("$h", h in 56f..71f)
+        val column = 6 * h + 6 * ColoringBarSizes.GAP + 2f + 19f
+        assertTrue("$column", column <= 440f)
+        // never under a touch target's least
+        assertEquals(56f, ColoringBarSizes.buttonHeight(200f, 7), 0.01f)
+        assertEquals(72f, ColoringBarSizes.buttonHeight(Float.POSITIVE_INFINITY, 6), 0.01f)
+    }
+
+    @Test
+    fun theStripPutsTheToolsOnASecondRowWhenNarrow() {
+        assertFalse(ColoringBarSizes.stripOneRow(776f, 4, listOf(96f, 112f)))
+        assertTrue(ColoringBarSizes.stripOneRow(1100f, 4, listOf(96f, 112f)))
+        // the three layers before the Sketch fitted 800dp with both tools, as before
+        assertTrue(ColoringBarSizes.stripOneRow(776f, 3, listOf(96f, 112f)))
+        assertTrue(ColoringBarSizes.stripOneRow(776f, 4, emptyList()))
     }
 }

@@ -340,10 +340,17 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     /** Paints in [srgb] (0xRRGGBB), the paint tool chosen if the eraser was; it goes first in the recent colours. */
     fun chooseColor(srgb: Int) {
+        if (coloring.keepFixedColor(srgb)) return // M8: the Sketch layer keeps its light blue
         if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
         vm.setRgb(srgbToCanvas(srgb and 0xFFFFFF))
         recentColors = recent.add(srgb)
         prefs.edit().putString(RECENT_COLORS, recent.encode()).apply()
+    }
+
+    /** M8: paints in [srgb] (0xRRGGBB), the paint tool chosen if the eraser was, without it going into the recent colours. */
+    internal fun paintIn(srgb: Int) {
+        if (vm.tool != ToolKind.PAINT) vm.select(ToolKind.PAINT)
+        vm.setRgb(srgbToCanvas(srgb and 0xFFFFFF))
     }
 
     /** An sRGB colour as the open canvas's numbers (Display P3 for the engine's new drawings). */
@@ -453,11 +460,12 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     /** The open drawing as a PNG file in the cache, or null. */
     private suspend fun exportPng(): File? {
         val s = vm.session ?: return null
+        val noSketch = coloring.photoLeavesOutSketch // M8: the Sketch layer's guide lines left out
         return withContext(Dispatchers.IO) {
             val dir = File(app.cacheDir, "kid-photos").apply { mkdirs() }
             val file = File(dir, "drawing-${System.nanoTime()}.png")
             runCatching {
-                s.exportPng(file.path)
+                if (!noSketch || !SketchPhoto.write(s, file)) s.exportPng(file.path) // M8
                 file
             }.getOrNull()?.takeIf { it.isFile && it.length() > 0 }.also { if (it == null) file.delete() }
         }

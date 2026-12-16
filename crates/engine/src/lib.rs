@@ -48,6 +48,7 @@ pub mod profile;
 pub mod psd;
 pub mod quickshape;
 pub mod reference_window;
+pub mod scribble;
 pub mod selection;
 mod shared_list;
 pub mod sqlite;

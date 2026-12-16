@@ -23,10 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -42,8 +39,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -187,15 +182,18 @@ internal fun CharacterGuideLayer(character: KidCharacter) {
     if (canvasPx.first <= 0 || canvasPx.second <= 0) return
     val density = LocalDensity.current
     val lineDp = with(density) { 3.dp.toPx() }
-    var corner by remember { mutableStateOf(Offset.Zero) }
     val matrix = remember { android.graphics.Matrix() }
     val values = remember { FloatArray(9) }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val place = remember(canvasPx) { CharacterGuide.place(canvasPx.first, canvasPx.second) }
     val chosen = p.current
     val parts = remember(p.skeleton, chosen) { CharacterGuide.drawn(p.skeleton, chosen) }
-    val shapes = remember(p.skeleton) { CharacterGuide.shapes(p.skeleton) }
-    Canvas(Modifier.fillMaxSize().onGloballyPositioned { corner = it.positionInWindow() }) {
+    // (made once, not on every frame of a pinch)
+    val paths = remember(p.skeleton, place) {
+        CharacterGuide.shapes(p.skeleton).mapValues { (_, list) -> guidePath(list, place.left, place.top, place.side) }
+    }
+    // (the view's matrix is the canvas view's own, and this lies right over it, as Smooth's picture does)
+    Canvas(Modifier.fillMaxSize()) {
         val m = character.view
         if (m.size < 6) return@Canvas
         values[0] = m[0]; values[1] = m[2]; values[2] = m[4]
@@ -206,10 +204,9 @@ internal fun CharacterGuideLayer(character: KidCharacter) {
         drawIntoCanvas { c ->
             val nc = c.nativeCanvas
             nc.save()
-            nc.translate(-corner.x, -corner.y)
             nc.concat(matrix)
             for (part in parts) {
-                val path = guidePath(shapes[part].orEmpty(), place.left, place.top, place.side)
+                val path = paths[part] ?: continue
                 if (part == chosen) {
                     paint.style = Paint.Style.FILL
                     paint.color = GuideChosen.copy(alpha = 0.22f).toArgb()

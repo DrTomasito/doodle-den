@@ -93,32 +93,48 @@ internal fun ScanFlow(scan: KidScan) {
             else -> Unit
         }
     }
+    val flip = scan.kind == ScanKind.FLIP_BOOK // M9
     when (stage) {
+        // M9: one drawing or flip book pages, asked first (PaperFlipScreens.kt)
+        KidScan.Stage.CHOOSING -> ScanKindQuestion(
+            onOneDrawing = { scan.choose(ScanKind.ONE_DRAWING) },
+            onFlipBook = { scan.choose(ScanKind.FLIP_BOOK) },
+            onClose = scan::cancel,
+        )
         KidScan.Stage.STARTING -> ScannerWaiting(onCancel = scan::cancel)
         KidScan.Stage.CANT_SCAN -> CantScanQuestion(onPhoto = scan::photoInstead, onClose = scan::cancel)
-        KidScan.Stage.READING -> KidBusy("Looking at your drawing…")
-        KidScan.Stage.PREVIEW, KidScan.Stage.MAKING -> {
-            LaunchedEffect(scan) { scan.followSliders() }
-            val shown = scan.preview
-            val lines = remember(shown) { shown?.let(::BitmapPainter) }
-            ScanPreview(
-                lines = lines,
-                ratio = scan.ratio,
-                darker = scan.darker,
-                specks = scan.specks,
-                onDarker = scan::changeDarker,
-                onSpecks = scan::changeSpecks,
-                onUse = scan::use,
-                onTryAgain = scan::tryAgain,
-                onBack = scan::cancel,
-                mode = scan.mode, // M5
-                shownMode = scan.shownMode,
-                onMode = scan::changeMode,
-            )
+        KidScan.Stage.READING -> KidBusy(if (flip) scan.paper.cleaning ?: "Looking at your pages…" else "Looking at your drawing…") // M9
+        KidScan.Stage.PREVIEW, KidScan.Stage.PAGES, KidScan.Stage.MAKING -> if (flip) {
+            PaperPagesFor(scan) // M9: the flip book's pages (PaperFlipScreens.kt)
+            if (stage == KidScan.Stage.MAKING) KidBusy("Making your flip book…")
+        } else {
+            ScanPreviewFor(scan)
             if (stage == KidScan.Stage.MAKING) KidBusy("Getting your picture ready…")
         }
         else -> Unit
     }
+}
+
+/** The preview, for [scan]'s picture (KidScan's state). */
+@Composable
+private fun ScanPreviewFor(scan: KidScan) {
+    LaunchedEffect(scan) { scan.followSliders() }
+    val shown = scan.preview
+    val lines = remember(shown) { shown?.let(::BitmapPainter) }
+    ScanPreview(
+        lines = lines,
+        ratio = scan.ratio,
+        darker = scan.darker,
+        specks = scan.specks,
+        onDarker = scan::changeDarker,
+        onSpecks = scan::changeSpecks,
+        onUse = scan::use,
+        onTryAgain = scan::tryAgain,
+        onBack = scan::cancel,
+        mode = scan.mode, // M5
+        shownMode = scan.shownMode,
+        onMode = scan::changeMode,
+    )
 }
 
 private tailrec fun Context.activity(): Activity? = when (this) {
@@ -133,6 +149,7 @@ internal fun ScanGate(scan: KidScan, content: @Composable () -> Unit) {
     if (scan.setupPending) {
         LaunchedEffect(Unit) { scan.finishSetup() }
         Box(Modifier.fillMaxSize().background(Kid.Surround))
+        if (scan.makingFlipBook) KidBusy("Making your flip book…") // M9: its frames being made
         return
     }
     content()

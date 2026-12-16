@@ -258,6 +258,9 @@ jobs:
           arch: x86_64
           profile: pixel_tablet
           ram-size: 4096M
+          # all four of the runner's processors: the emulator draws in software, and with the default
+          # two a four-layer coloring picture held the app up (B38)
+          cores: 4
           disk-size: 6000M
           force-avd-creation: true
           disable-animations: true

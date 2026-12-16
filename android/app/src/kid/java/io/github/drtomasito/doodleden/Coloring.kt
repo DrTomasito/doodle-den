@@ -3,14 +3,16 @@ package io.github.drtomasito.doodleden
 // Milestone 2, smart coloring: the rules of a coloring picture, as plain logic (no engine), so
 // they can be tested on their own. KidColoring applies them to the engine; ColoringBar shows them.
 //
-// A coloring picture is a drawing with exactly three layers, named (bottom to top) Background,
-// Color and Outline, with Outline the reference layer: the fill and the Stay inside brush stop at
-// its lines. That is all there is to it, and it is saved with the drawing, so a coloring picture
-// opened again is one again.
+// A coloring picture is a drawing with three layers, named (bottom to top) Background, Color and
+// Outline, with Outline the reference layer: the fill and the Stay inside brush stop at its lines.
+// M8: and a fourth, Sketch, between Color and Outline, for rough guide lines in light blue (one
+// made before M8 has none until it opens: see [ColoringRules.addSketch]). That is all there is to
+// it, and it is saved with the drawing, so a coloring picture opened again is one again.
 
-/** The three layers of a coloring picture, top to bottom as the buttons show them. */
+/** The layers of a coloring picture, top to bottom as the buttons show them. */
 enum class ColoringLayer(val label: String) {
     OUTLINE("Outline"),
+    SKETCH("Sketch"), // M8
     COLOR("Color"),
     BACKGROUND("Background"),
 }
@@ -27,16 +29,21 @@ data class LayerFacts(
     val plain: Boolean,
 )
 
-/** A drawing seen as a coloring picture: its three layers. */
-data class ColoringPicture(val outline: LayerFacts, val color: LayerFacts, val background: LayerFacts) {
-    fun layer(which: ColoringLayer): LayerFacts = when (which) {
+/** A drawing seen as a coloring picture: its layers (M8: the Sketch, once it has one). */
+data class ColoringPicture(val outline: LayerFacts, val color: LayerFacts, val background: LayerFacts, val sketch: LayerFacts? = null) {
+    /** [which]'s layer; none only for a Sketch not made yet (M8). */
+    fun layer(which: ColoringLayer): LayerFacts? = when (which) {
         ColoringLayer.OUTLINE -> outline
+        ColoringLayer.SKETCH -> sketch // M8
         ColoringLayer.COLOR -> color
         ColoringLayer.BACKGROUND -> background
     }
 
-    /** The layer painting goes to now, if it is one of the three. */
-    val current: ColoringLayer? get() = ColoringLayer.entries.firstOrNull { layer(it).current }
+    /** M8: the layers it has, top to bottom (a button each). */
+    val layers: List<ColoringLayer> get() = ColoringLayer.entries.filter { layer(it) != null }
+
+    /** The layer painting goes to now, if it is one of its layers. */
+    val current: ColoringLayer? get() = ColoringLayer.entries.firstOrNull { layer(it)?.current == true }
 }
 
 /** The tool in use, as far as Stay inside is concerned. */
@@ -57,17 +64,19 @@ object ColoringRules {
 
     /**
      * [layers] (the engine's list, in any order) as a coloring picture, or null if it isn't one:
-     * exactly three plain layers named Outline, Color and Background (any case, spaces around
-     * ignored), Outline the reference layer.
+     * plain layers named Outline, Color and Background (any case, spaces around ignored), Outline
+     * the reference layer, and (M8) a fourth named Sketch or none (one made before the Sketch).
      */
     fun detect(layers: List<LayerFacts>): ColoringPicture? {
-        if (layers.size != 3 || layers.any { !it.plain }) return null
+        if (layers.size !in 3..4 || layers.any { !it.plain }) return null
         fun named(which: ColoringLayer) = layers.singleOrNull { it.name.trim().equals(which.label, ignoreCase = true) }
         val outline = named(ColoringLayer.OUTLINE) ?: return null
         val color = named(ColoringLayer.COLOR) ?: return null
         val background = named(ColoringLayer.BACKGROUND) ?: return null
+        val sketch = named(ColoringLayer.SKETCH) // M8
+        if (layers.size == 4 && sketch == null) return null
         if (!outline.reference) return null
-        return ColoringPicture(outline, color, background)
+        return ColoringPicture(outline, color, background, sketch)
     }
 
     /** What tapping [which]'s button does: Outline unlocks itself; Color and Background lock it, so it can't be changed by accident. */
@@ -114,9 +123,46 @@ object ColoringRules {
     /** What each layer paints with until he changes it (kept for as long as the app runs). */
     fun defaultTool(which: ColoringLayer): LayerTool = when (which) {
         ColoringLayer.OUTLINE -> LayerTool("marker", BLACK)
+        ColoringLayer.SKETCH -> LayerTool("pencil", SKETCH_BLUE) // M8
         ColoringLayer.COLOR -> LayerTool("marker", RED)
         ColoringLayer.BACKGROUND -> LayerTool("paint", SKY_BLUE)
     }
+
+    // ---- M8: the Sketch layer ----
+
+    /** The Sketch layer's one colour (sRGB): a clear, pale blue, as an illustrator's blue pencil. */
+    const val SKETCH_BLUE = 0x8AC6F4
+
+    /** The colour [which] always paints in, whatever swatch is tapped (the Sketch's blue), or none. */
+    fun fixedColor(which: ColoringLayer?): Int? = if (which == ColoringLayer.SKETCH) SKETCH_BLUE else null
+
+    /** Whether [rgb] (sRGB, as read back from the canvas) is the Sketch's blue, give or take its rounding. */
+    fun isSketchBlue(rgb: Int): Boolean = sameWithin(rgb, SKETCH_BLUE, 3)
+
+    private fun sameWithin(a: Int, b: Int, most: Int): Boolean =
+        listOf(16, 8, 0).all { shift -> kotlin.math.abs(((a shr shift) and 0xFF) - ((b shr shift) and 0xFF)) <= most }
+
+    /** Whether [p] is a coloring picture still without its Sketch layer (made before M8, or just made). */
+    fun needsSketch(p: ColoringPicture?): Boolean = p != null && p.sketch == null
+
+    /**
+     * The Sketch layer made in [p], through [steps]: a new private layer (one the gallery's picture
+     * leaves out) above Color, so under the Outline's lines and over the colour, named Sketch; then
+     * the layer that was current is again (else the Outline). Its id. Throws if it can't be made.
+     * Its steps (a new layer, renamed) are setup steps: Undo never takes them back ([isSetup]).
+     */
+    fun addSketch(p: ColoringPicture, steps: SketchSteps): ULong {
+        val back = p.current?.let { p.layer(it)?.id } ?: p.outline.id
+        steps.select(p.color.id)
+        val id = steps.addPrivate()
+        if (id == 0uL) error("no room for the Sketch layer")
+        steps.rename(id, ColoringLayer.SKETCH.label)
+        steps.select(back)
+        return id
+    }
+
+    /** Whether a picture saved for Photos must leave the Sketch out: it has one, and it shows. */
+    fun photoLeavesOutSketch(p: ColoringPicture?): Boolean = p?.sketch?.visible == true
 
     private const val BLACK = 0x1E1E1E
     private const val RED = 0xEF4444
@@ -147,4 +193,15 @@ object ColoringRules {
 
     /** At most this many steps are taken back by one tap of Undo (a stroke and the layer switches before it). */
     const val MOST_STEPS_A_TAP = 8
+}
+
+/** M8: the engine's calls making the Sketch layer (the session's in KidColoring, a fake in the tests). */
+interface SketchSteps {
+    /** [id] made the current layer. */
+    fun select(id: ULong)
+
+    /** A new, empty private layer above the current one, made current: its id, or 0 if none could be made. */
+    fun addPrivate(): ULong
+
+    fun rename(id: ULong, name: String)
 }

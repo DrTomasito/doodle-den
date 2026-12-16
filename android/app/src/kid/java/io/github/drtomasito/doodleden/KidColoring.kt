@@ -9,12 +9,15 @@ import androidx.lifecycle.viewModelScope
 import io.github.artcraftandroid.procraft.AppLog
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import io.github.artcraftandroid.procraft.canvas.CanvasViewModel.DropBand
+import io.github.artcraftandroid.procraft.core.CanvasSession
 import io.github.artcraftandroid.procraft.core.LayerInfo
 import io.github.artcraftandroid.procraft.core.LayerType
 import io.github.artcraftandroid.procraft.core.PluginControl
 import io.github.artcraftandroid.procraft.core.PluginInfo
 import io.github.artcraftandroid.procraft.core.PluginSlider
+import io.github.artcraftandroid.procraft.core.ThumbnailImage
 import io.github.artcraftandroid.procraft.core.ToolKind
+import java.lang.ref.WeakReference
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -100,6 +103,76 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         if (vm.canUndo) AppLog.i(TAG, "making the coloring picture left undo steps (Undo puts them back)")
     }
 
+    // ---- M8: the Sketch layer, made as a coloring picture opens ----
+
+    /** The session the Sketch was last made in (or tried): each drawing opened gets one try. */
+    private var sketchTriedIn by mutableStateOf<WeakReference<CanvasSession>?>(null)
+
+    /**
+     * The open coloring picture has no Sketch layer yet (a new one, a scan's, or one made before
+     * M8), and it hasn't been tried in this opening: it is made before the drawing screen shows.
+     */
+    val sketchPending: Boolean
+        get() {
+            val s = vm.session ?: return false
+            if (sketchTriedIn?.get() === s) return false
+            return ColoringRules.needsSketch(picture)
+        }
+
+    /**
+     * The Sketch layer made ([ColoringRules.addSketch]): called before the drawing screen shows (its
+     * canvas not made yet), so none of it is an undo step. Tried once each opening (if an undo of
+     * an older step takes it away again, it is made again the next time the picture opens).
+     */
+    fun addSketch() {
+        val s = vm.session ?: return
+        sketchTriedIn = WeakReference(s)
+        val p = picture ?: return
+        if (!ColoringRules.needsSketch(p)) return
+        val undoBefore = vm.canUndo
+        try {
+            ColoringRules.addSketch(p, SessionSketchSteps(s))
+        } catch (e: Exception) {
+            AppLog.e(TAG, "the Sketch layer couldn't be made", e)
+        } finally {
+            vm.refresh()
+        }
+        if (vm.canUndo && !undoBefore) AppLog.i(TAG, "making the Sketch layer left undo steps (Undo puts them back)")
+    }
+
+    /** The engine's session's calls for [ColoringRules.addSketch]. */
+    private class SessionSketchSteps(private val s: CanvasSession) : SketchSteps {
+        override fun select(id: ULong) {
+            s.selectLayer(id)
+        }
+
+        // a clear picture brought in on a private layer: the engine's only way to make one (the
+        // gallery's picture and the time-lapse leave such a layer out, and so does Save to Photos here)
+        override fun addPrivate(): ULong = s.insertFrame(ThumbnailImage(1u, 1u, ByteArray(4)), true) ?: 0uL
+
+        override fun rename(id: ULong, name: String) {
+            s.renameLayer(id, name)
+        }
+    }
+
+    /** M8: whether Save to Photos leaves the Sketch out of its picture (it has one, showing). */
+    val photoLeavesOutSketch: Boolean get() = ColoringRules.photoLeavesOutSketch(picture)
+
+    /** M8: the colour the current layer always paints in (the Sketch's blue), or none. */
+    val fixedColor: Int? get() = ColoringRules.fixedColor(picture?.current)
+
+    /**
+     * M8: a colour tapped ([srgb]) while on the Sketch: it keeps its blue (painting with the brush,
+     * as a colour tapped while erasing does), and says so. Whether it was the Sketch's (else the
+     * colour is chosen as ever).
+     */
+    fun keepFixedColor(srgb: Int): Boolean {
+        val fixed = fixedColor ?: return false
+        engine.paintIn(fixed)
+        if (!ColoringRules.isSketchBlue(srgb)) vm.message = SKETCH_SAYS
+        return true
+    }
+
     // ---- the drawing screen ----
 
     /** A coloring picture just opened: gap closing for the fill, and the current layer's brush and colour. */
@@ -123,7 +196,9 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     private fun useTool(which: ColoringLayer) {
         val t = toolOf(which)
         KidBrushes.ALL.firstOrNull { it.id == t.brushId }?.let(engine::chooseBrush)
-        engine.chooseColor(t.color)
+        // M8: the Sketch always in its blue (not one of the recent colours)
+        val fixed = ColoringRules.fixedColor(which)
+        if (fixed != null) engine.paintIn(fixed) else engine.chooseColor(t.color)
     }
 
     /** The brush and colour in use kept as [which]'s (the brush only if a brush button is chosen). */
@@ -134,6 +209,7 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     /** A layer button: that layer chosen, the Outline locked or unlocked, the layer's own brush and colour taken up. */
     fun pick(which: ColoringLayer) {
         val p = picture ?: return
+        val target = p.layer(which) ?: return // M8: a Sketch not made yet
         val from = p.current
         val plan = ColoringRules.plan(which)
         if (from != which) {
@@ -141,7 +217,7 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
             leaveFill()
         }
         if (plan.lockOutline) setOutlineLocked(p, true)
-        if (from != which) vm.selectLayer(p.layer(plan.select).id)
+        if (from != which) vm.selectLayer(target.id)
         if (!plan.lockOutline) setOutlineLocked(p, false)
         if (from != which) useTool(which)
     }
@@ -221,7 +297,7 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
      * What the engine should be doing now: Stay inside on or off, whether Fill is left on a layer it
      * isn't for, and whether Stay inside keeps to what shows (an ordinary drawing, with no Outline).
      */
-    internal data class Wanted(val stayInside: Boolean, val endFill: Boolean, val onWhatShows: Boolean = false)
+    internal data class Wanted(val stayInside: Boolean, val endFill: Boolean, val onWhatShows: Boolean = false, val sketchBlue: Boolean = false)
 
     internal fun wanted(): Wanted {
         val p = picture ?: return Wanted(
@@ -237,11 +313,14 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         return Wanted(
             stayInside = ColoringRules.stayInside(p.current, stayInsideSwitch, tool),
             endFill = filling && !ColoringRules.fillOffered(p.current),
+            // M8: on the Sketch (reached by Undo, say) with a brush not in its blue
+            sketchBlue = tool == ColoringTool.BRUSH && p.current == ColoringLayer.SKETCH && !ColoringRules.isSketchBlue(engine.color),
         )
     }
 
     internal fun follow(w: Wanted) {
         if (w.endFill) vm.endFilling()
+        if (w.sketchBlue) engine.paintIn(ColoringRules.SKETCH_BLUE) // M8
         runCatching { vm.session?.setStayInsideOnWhatShows(w.onWhatShows) }.onFailure { AppLog.e(TAG, "Stay inside on the picture couldn't be set", it) }
         runCatching { vm.session?.setStayInside(w.stayInside) }.onFailure { AppLog.e(TAG, "Stay inside couldn't be set", it) }
         // the fill keeps out of the same small gaps in the lines as the Stay inside brush, closed
@@ -392,5 +471,6 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         private const val COLOUR_TOOLS = "io.github.artcraftandroid.colour-tools"
         private const val GAP_KEY = "fill_gap"
         private const val GAP_PX = 20f
+        private const val SKETCH_SAYS = "The Sketch is always light blue." // M8
     }
 }

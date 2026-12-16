@@ -88,6 +88,7 @@ internal fun KidHome(engine: KidEngine) {
         },
         // M4: scan a paper drawing into a coloring picture (KidScan.kt, ScanScreens.kt)
         HomeAction("Scan a drawing", KidGlyph.SCAN, ScanFill) { engine.scan.start(root.width, root.height) },
+        HomeAction("New comic", KidGlyph.COMIC, ComicFill) { engine.comic.choose() }, // M11: comic pages (ComicScreens.kt)
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
         engine.windowSize(constraints.maxWidth, constraints.maxHeight)
@@ -113,6 +114,7 @@ internal fun KidHome(engine: KidEngine) {
                         Box { // flip book: a badge on a flip book's card
                             DrawingCard(a, engine.galleryVersion, open = { engine.open(a) }, more = { menuFor = a })
                             if (engine.flip.isFlipBookFolder(a.dir.name)) FlipBookBadge(Modifier.align(Alignment.BottomStart))
+                            if (engine.comic.isComicFolder(a.dir.name)) ComicBadge(Modifier.align(Alignment.BottomStart)) // M11
                         }
                     }
                 }

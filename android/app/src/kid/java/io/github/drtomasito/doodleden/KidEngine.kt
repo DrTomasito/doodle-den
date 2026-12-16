@@ -49,6 +49,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     val history = KidHistory(vm, this) // M6: the history strip's pictures, and going back to one (KidHistory.kt)
 
+    val character = KidCharacter(vm, this, app) // M12: Character mode, a character drawn in parts (KidCharacter.kt)
+
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
 
@@ -177,6 +179,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     fun delete(a: Artwork) {
         prefs.edit().remove(photoKey(a.dir.name)).apply()
         flip.forget(a.dir.name) // flip book: its gallery badge goes with it
+        character.forget(a.dir.name) // M12: its badge and skeleton too
         vm.deleteArtwork(a)
     }
 
@@ -186,11 +189,13 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val canRedo: Boolean get() = vm.canRedo
 
     fun undo() {
+        if (character.undo()) return history.poke() // M12: in a character a part switch goes back with its stroke
         coloring.undo() // M2: in a coloring picture a layer switch goes back with its stroke
         history.poke() // M6: the strip follows at once
     }
 
     fun redo() {
+        if (character.redo()) return history.poke() // M12
         coloring.redo() // M2
         history.poke() // M6
     }

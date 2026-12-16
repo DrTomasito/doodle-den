@@ -103,6 +103,7 @@ internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier, h
         onEye = coloring::toggleEye,
         onFill = coloring::fill,
         onStayInside = coloring::toggleStayInside,
+        onMagic = coloring::magic, // M7
         modifier = modifier,
         horizontal = horizontal,
     )
@@ -142,6 +143,7 @@ internal fun ColoringPanel(
     onStayInside: () -> Unit,
     modifier: Modifier = Modifier,
     horizontal: Boolean = false,
+    onMagic: (() -> Unit)? = null, // M7: Magic!, on the Color layer (none: not shown)
 ) {
     if (horizontal) {
         // polish: the strip, for a tablet held upright
@@ -167,6 +169,9 @@ internal fun ColoringPanel(
                 }
                 if (ColoringRules.stayInsideOffered(current)) {
                     ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 112.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                }
+                if (onMagic != null && ColoringRules.magicOffered(current)) { // M7
+                    ColoringButton("Magic!", selected = false, width = 88.dp, onClick = onMagic) { ink -> drawMagicWand(ink, paint) }
                 }
             }
         }
@@ -195,6 +200,9 @@ internal fun ColoringPanel(
             if (ColoringRules.stayInsideOffered(current)) {
                 // on: filled with the accent, as a chosen tool is
                 ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 194.dp, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+            }
+            if (onMagic != null && ColoringRules.magicOffered(current)) { // M7
+                ColoringButton("Magic!", selected = false, width = 194.dp, onClick = onMagic) { ink -> drawMagicWand(ink, paint) }
             }
         }
     }

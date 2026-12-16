@@ -95,6 +95,21 @@ object ColoringRules {
     /** Whether the Stay inside switch shows. */
     fun stayInsideOffered(current: ColoringLayer?): Boolean = current == ColoringLayer.COLOR
 
+    // M7: Magic scribble
+    /** Whether the Magic! button shows: on the Color layer (it fills the Outline's shapes there). */
+    fun magicOffered(current: ColoringLayer?): Boolean = current == ColoringLayer.COLOR
+
+    /** What is said after Magic! filled [filled] shapes (-1: it failed); nothing once it filled any. */
+    fun magicSaid(filled: Int): String? = when {
+        filled > 0 -> null
+        filled == 0 -> MAGIC_NOTHING
+        else -> MAGIC_FAILED
+    }
+
+    const val MAGIC_NOTHING = "Scribble a color inside a shape first"
+    const val MAGIC_FAILED = "Oops, the magic didn't work. Try again."
+    // M7 end
+
     // polish: Fill and Stay inside, tapped. Fill is left by tapping it again or Stay inside, and
     // painting goes back to the brush in use before Fill.
 

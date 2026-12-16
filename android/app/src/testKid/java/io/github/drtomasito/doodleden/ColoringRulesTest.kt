@@ -174,4 +174,22 @@ class ColoringRulesTest {
         assertTrue(ColoringRules.stayInsideShownOn(filling = false, stayInside = true))
         assertFalse(ColoringRules.stayInsideShownOn(filling = false, stayInside = false))
     }
+
+    // M7: Magic scribble
+
+    @Test
+    fun magicShowsOnTheColorLayerOnly() {
+        assertTrue(ColoringRules.magicOffered(ColoringLayer.COLOR))
+        assertFalse(ColoringRules.magicOffered(ColoringLayer.OUTLINE))
+        assertFalse(ColoringRules.magicOffered(ColoringLayer.BACKGROUND))
+        assertFalse(ColoringRules.magicOffered(null))
+    }
+
+    @Test
+    fun magicThatFilledNothingAsksForAScribbleFirst() {
+        assertNull(ColoringRules.magicSaid(1))
+        assertNull(ColoringRules.magicSaid(12))
+        assertEquals("Scribble a color inside a shape first", ColoringRules.magicSaid(0))
+        assertEquals(ColoringRules.MAGIC_FAILED, ColoringRules.magicSaid(-1))
+    }
 }

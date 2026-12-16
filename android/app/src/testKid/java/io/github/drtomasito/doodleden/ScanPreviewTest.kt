@@ -124,7 +124,9 @@ class ScanPreviewTest {
         compose.onNodeWithContentDescription("Your colors").assertIsDisplayed()
         compose.onNodeWithContentDescription("Your lines").assertDoesNotExist()
         compose.onNodeWithText("Keep my colors").assertIsSelected()
-        compose.onNodeWithText("Lighter / darker lines").assertIsDisplayed()
+        // P3: the first slider's name without "lines"
+        compose.onNodeWithText("Lighter / darker").assertIsDisplayed()
+        compose.onNodeWithText("Lighter / darker lines").assertDoesNotExist()
         compose.onNodeWithText("Clean up specks").assertIsDisplayed()
         compose.onNodeWithText("Use it").performClick()
         assertEquals(1, uses)

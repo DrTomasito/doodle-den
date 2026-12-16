@@ -71,6 +71,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
      * that size changes (opened, the tablet turned).
      */
     fun canvasView(context: Context): View = CanvasSurfaceView(context, vm).also { view ->
+        view.setOnTouchListener(coloring.snipTouch) // M14: while Snip is at work the pen snips instead of drawing
         view.holder.addCallback(object : SurfaceHolder.Callback {
             private var width = 0
             private var height = 0

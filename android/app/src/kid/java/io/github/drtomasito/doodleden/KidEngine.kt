@@ -408,7 +408,9 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     private var drewSinceOpen = false
     private var copiedRevision: ULong? = null
 
-    private fun revision(): ULong? = runCatching { vm.session?.info()?.revision }.getOrNull()
+    // (the engine's count of edits, which changes with every step; its info's "revision" stayed the
+    // same through strokes on the tablet, so a drawing left soon after a stroke got no copy: B32)
+    private fun revision(): ULong? = edits()
 
     // polish 2 (B14): a new drawing left untouched isn't kept (UntouchedNew.kt)
     private var madeNew = false

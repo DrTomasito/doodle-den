@@ -33,11 +33,12 @@ fun KidRoot(vm: CanvasViewModel) {
         // polish: FlipGate does the same for a new flip book's frames (so Undo starts greyed)
         // M4: ScanGate makes a scanned picture's layers before the drawing shows
         if (engine.onCanvas) {
-            ScanGate(engine.scan) { FlipGate(engine.flip) { ColoringGate(engine.coloring) { KidDrawing(engine) } } }
+            ScanGate(engine.scan) { FlipGate(engine.flip) { ComicGate(engine.comic) { ColoringGate(engine.coloring) { KidDrawing(engine) } } } } // M11: ComicGate
         } else {
             KidHome(engine)
         }
         ScanFlow(engine.scan) // M4: the scanner, the camera app and the scan's preview, over the home screen
+        ComicChooserFlow(engine.comic, engine.opening) // M11: a new comic's layout chooser, over the home screen
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }

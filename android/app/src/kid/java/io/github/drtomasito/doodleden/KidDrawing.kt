@@ -71,6 +71,7 @@ internal fun KidDrawing(engine: KidEngine) {
     var topBar by remember { mutableStateOf<ScreenBox?>(null) }
     var rail by remember { mutableStateOf<ScreenBox?>(null) }
     var coloringBar by remember { mutableStateOf<ScreenBox?>(null) } // M2
+    var comicBar by remember { mutableStateOf<ScreenBox?>(null) } // M11
     var bottom by remember { mutableStateOf<ScreenBox?>(null) }
     val margin = with(LocalDensity.current) { 8.dp.toPx() }
     val insets = screen?.let { s ->
@@ -79,7 +80,7 @@ internal fun KidDrawing(engine: KidEngine) {
         val bar = topBar ?: return@let null
         // polish: upright, the coloring strip is part of the bottom box, so no bar on the right
         val upright = s.bottom - s.top > s.right - s.left
-        KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), bottom?.onScreen(), margin, right = coloringBar?.takeIf { trays && !upright && engine.coloring.picture != null }?.onScreen()) // M2: right
+        KidFit.insets(s.right - s.left, s.bottom - s.top, bar.onScreen(), rail?.takeIf { trays }?.onScreen(), bottom?.onScreen(), margin, right = (coloringBar?.takeIf { trays && !upright && engine.coloring.picture != null } ?: comicBar?.takeIf { trays && !upright && engine.comic.isComic })?.onScreen()) // M2: right; M11: a comic's bar
     }
     // fitted again as the room changes: the drawing opened, the trays hidden or shown, the tablet turned
     var fittedWithTrays by remember { mutableStateOf<Boolean?>(null) }
@@ -104,6 +105,7 @@ internal fun KidDrawing(engine: KidEngine) {
                 if (trays) BrushRail(engine, onMore = { moreBrushes = true }, modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { rail = windowBox(it) })
                 // M2: a coloring picture's layers (nothing on a drawing), kept clear of like the rail
                 if (trays && !upright) ColoringBar(engine.coloring, Modifier.align(Alignment.CenterEnd).onGloballyPositioned { coloringBar = windowBox(it) })
+                if (trays && !upright) ComicBar(engine.comic, Modifier.align(Alignment.CenterEnd).onGloballyPositioned { comicBar = windowBox(it) }) // M11
             }
             Spacer(Modifier.height(10.dp))
             // what is along the bottom (kept clear of as one): a flip book's strip of frames (shown
@@ -111,6 +113,7 @@ internal fun KidDrawing(engine: KidEngine) {
             Column(Modifier.fillMaxWidth().onGloballyPositioned { bottom = windowBox(it) }) {
                 KidFlipStrip(engine.flip) // flip book: its strip of frames (nothing on a drawing)
                 if (trays && upright) ColoringStrip(engine.coloring) // polish: upright, the coloring bar as a strip above the colours
+                if (trays && upright) ComicBar(engine.comic, Modifier.align(Alignment.CenterHorizontally), horizontal = true) // M11
                 if (trays) BottomColors(engine, onMore = { moreColors = true })
             }
         }

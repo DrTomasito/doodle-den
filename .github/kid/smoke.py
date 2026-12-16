@@ -322,41 +322,8 @@ def walk() -> None:
         shot("home-after-untouched")
     end_step()
 
-    step("New coloring picture: a stroke, then Color, a scribble and Magic!, Fill and a fill tap")
-    if open_new("New coloring picture"):
-        shot("coloring-new")
-        # a closed box on Outline (each corner overshot: an injected stroke tapers at its ends)
-        x1, y1, x2, y2 = cx - 260, cy - 200, cx + 260, cy + 200
-        stroke(x1 - 40, y1, x2 + 40, y1)
-        stroke(x2, y1 - 40, x2, y2 + 40)
-        stroke(x2 + 40, y2, x1 - 40, y2)
-        stroke(x1, y2 + 40, x1, y1 - 40)
-        shot("coloring-outline")
-        if tap("Color"):
-            # M7: a scribble inside the box, then Magic! fills the box with its colour
-            stroke(cx - 120, cy - 60, cx + 120, cy + 60)
-            if tap("Magic!"):
-                time.sleep(3)
-                shot("coloring-magic")
-            if tap("Fill"):
-                shell("input", "stylus", "tap", str(cx), str(cy))
-                time.sleep(3)
-                shot("coloring-fill")
-        go_home()
-    end_step()
-
-    step("New flip book: Add Frame")
-    if open_new("New flip book"):
-        shot("flipbook-new")
-        drawn_stroke(cx - 200, cy, cx + 200, cy, "New flip book")
-        if tap("Add Frame"):
-            time.sleep(2)
-            shot("flipbook-added-frame")
-        go_home()
-        shot("home-after-flipbook")
-    end_step()
-
-    # M13: Draw together's practice game (both players on this tablet, through the game's own messages)
+    # M13: Draw together's practice game (both players on this tablet, through the game's own messages);
+    # before the coloring picture, whose step stalls the emulator's software graphics (B38)
     step("Draw together: a practice game")
     if tap("Draw together", 30) and tap("Practice on this tablet", 20) and wait_for("Start practice", 20):
         shot("game-practice-setup")
@@ -404,6 +371,40 @@ def walk() -> None:
                     shot("home-after-game")
     else:
         shot("game-lobby-not-reached")
+    end_step()
+
+    step("New coloring picture: a stroke, then Color, a scribble and Magic!, Fill and a fill tap")
+    if open_new("New coloring picture"):
+        shot("coloring-new")
+        # a closed box on Outline (each corner overshot: an injected stroke tapers at its ends)
+        x1, y1, x2, y2 = cx - 260, cy - 200, cx + 260, cy + 200
+        stroke(x1 - 40, y1, x2 + 40, y1)
+        stroke(x2, y1 - 40, x2, y2 + 40)
+        stroke(x2 + 40, y2, x1 - 40, y2)
+        stroke(x1, y2 + 40, x1, y1 - 40)
+        shot("coloring-outline")
+        if tap("Color"):
+            # M7: a scribble inside the box, then Magic! fills the box with its colour
+            stroke(cx - 120, cy - 60, cx + 120, cy + 60)
+            if tap("Magic!"):
+                time.sleep(3)
+                shot("coloring-magic")
+            if tap("Fill"):
+                shell("input", "stylus", "tap", str(cx), str(cy))
+                time.sleep(3)
+                shot("coloring-fill")
+        go_home()
+    end_step()
+
+    step("New flip book: Add Frame")
+    if open_new("New flip book"):
+        shot("flipbook-new")
+        drawn_stroke(cx - 200, cy, cx + 200, cy, "New flip book")
+        if tap("Add Frame"):
+            time.sleep(2)
+            shot("flipbook-added-frame")
+        go_home()
+        shot("home-after-flipbook")
     end_step()
 
     step("Grown-ups' panel and the credits")

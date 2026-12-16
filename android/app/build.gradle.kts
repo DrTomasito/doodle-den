@@ -315,6 +315,10 @@ dependencies {
     // M4, the kid edition only: Google's document scanner (through Play services; it fetches its
     // module the first time). Not open source: Google's ML Kit terms
     "kidImplementation"("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    // M13, the kid edition only: Google's Nearby Connections, for Draw together (two tablets, no
+    // internet). 19.5.0, not 19.5.1: 19.5.1 also brings Google's ARCore library, which the game
+    // doesn't need. Its own manifest asks only for ACCESS_NETWORK_STATE (no INTERNET)
+    "kidImplementation"("com.google.android.gms:play-services-nearby:19.5.0")
     testImplementation(libs.junit)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

@@ -6,7 +6,8 @@
 Installs the APK, starts it, and walks its screens as a child would, with pen taps and pen strokes
 sent through adb (a pen tap that drifts a few pixels, as tools/tap.py on the laptop sends them):
 home, New drawing (one stroke), home, New drawing left untouched (it should leave no card), New
-coloring picture (one stroke, Color, a scribble and Magic!, Fill and a fill tap), New flip book (Add Frame), and the
+coloring picture (one stroke, Color, a scribble and Magic!, Fill and a fill tap), New flip book (Add Frame), a
+practice game of Draw together (three lines, the turn passing, a line and Pass, Finish and the replay), and the
 grown-ups' panel with Credits and licences (closed once with the system's Back and once with its
 own Back button). A screenshot of each screen goes into the screenshots folder, the log beside it.
 
@@ -350,6 +351,56 @@ def walk() -> None:
             shot("flipbook-added-frame")
         go_home()
         shot("home-after-flipbook")
+    end_step()
+
+    # M13: Draw together's practice game (both players on this tablet, through the game's own messages)
+    step("Draw together: a practice game")
+    if tap("Draw together", 30) and tap("Practice on this tablet", 20) and wait_for("Start practice", 20):
+        shot("game-practice-setup")
+        since = device_seconds()
+        tap("Start practice", 10)
+        until = time.time() + 90
+        while not canvas_shown_since(since) and time.time() < until and app_running():
+            time.sleep(2)
+        time.sleep(4)
+        if wait_for("Turn: Me", 30) is None:
+            warnings.append("the practice game's drawing didn't show \"Turn: Me\"")
+            shot("game-not-opened")
+        else:
+            shot("game-me")
+            # three lines: the dots used up, the turn passes on, Me's lines drawn again from their messages
+            for k in range(3):
+                stroke(cx - 300, cy - 150 + 120 * k, cx + 300, cy - 100 + 120 * k)
+            shot("game-me-three-lines")
+            if wait_for("Turn: You", 60) is None:
+                warnings.append("the practice game's turn didn't pass to You after three lines")
+            else:
+                shot("game-you")
+                stroke(cx - 200, cy + 250, cx + 200, cy + 200)
+                if tap("Pass", 20) and wait_for("Turn: Me", 60):
+                    shot("game-me-again")
+                tap("Finish", 20)
+                if wait_for("Finish the game?", 15):
+                    finishes = [n for n in nodes() if n.label == "Finish"]
+                    if finishes:
+                        tap_at(*max(finishes, key=lambda n: n.bounds[1]).centre)
+                if wait_for("The end!", 20) is None:
+                    warnings.append("the practice game didn't end")
+                else:
+                    shot("game-end")
+                    if tap("Watch the replay", 10):
+                        time.sleep(4)
+                        shot("game-replay")
+                        tap("Close", 20)
+                    # (the end's own Home: the lowest of the two, the top bar's is under the sheet)
+                    homes = [n for n in nodes() if n.label == "Home"]
+                    if homes:
+                        tap_at(*max(homes, key=lambda n: n.bounds[1]).centre)
+                    if wait_for("New drawing", 60) is None:
+                        warnings.append("the home screen didn't come back after the game")
+                    shot("home-after-game")
+    else:
+        shot("game-lobby-not-reached")
     end_step()
 
     step("Grown-ups' panel and the credits")

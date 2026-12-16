@@ -8,6 +8,28 @@
         android:name="android.permission.INTERNET"
         tools:node="remove" />
 
+    <!-- M13: Draw together finds the other tablet with Google's Nearby Connections (Bluetooth and
+         Wi-Fi straight between the tablets; no internet). Its guide's list, asked for only when a
+         game is started or joined, and only those of the tablet's Android version: Android 13 and
+         later the Bluetooth three and nearby Wi-Fi devices; Android 12 the Bluetooth three and
+         location; older ones location. (ACCESS_LOCAL_NETWORK is for apps aimed at Android 17.) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="tiramisu" />
+
     <application
         android:label="${kidAppLabel}"
         tools:replace="android:label">
@@ -32,6 +54,11 @@
             tools:node="remove" />
         <receiver
             android:name="io.github.artcraftandroid.procraft.gallery.RecentArtworkWidget"
+            tools:node="remove" />
+
+        <!-- M13: the Nearby library's exposure-notification service (for health apps) is not used here -->
+        <service
+            android:name="com.google.android.gms.nearby.exposurenotification.WakeUpService"
             tools:node="remove" />
     </application>
 </manifest>

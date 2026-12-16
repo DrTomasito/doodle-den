@@ -1,5 +1,6 @@
 package io.github.drtomasito.doodleden
 
+import android.util.Log
 import android.content.Context
 import android.net.Uri
 import android.view.SurfaceHolder
@@ -502,7 +503,11 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         if (!flip.readyToLeave()) return // flip book: playing stops; not while its movie is saved
         if (leaving || savingPhoto) return
         val key = vm.artworkFolder()?.name
-        val changed = drewSinceOpen && revision() != copiedRevision
+        // (drawn on: also told by the engine's count of edits, as "undo became possible" isn't seen
+        // when Undo was still lit from the drawing before; B32)
+        val drewOnIt = drewSinceOpen || edits() != editsAtOpen
+        val changed = drewOnIt && revision() != copiedRevision
+        Log.i("kid-photos", "leaving a drawing: drawn on $drewOnIt (seen $drewSinceOpen), a copy for Photos ${if (changed && autoCopyOnLeave) "wanted" else "not wanted"}")
         // (strokes held off from here until the home screen shows)
         leavingAsked = true
         // polish 2 (B14): a new one with nothing drawn on it is closed, then taken away
@@ -519,7 +524,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         scope.launch {
             val png = exportPng()
             vm.closeArtwork()
-            if (png != null) withContext(Dispatchers.IO) { runCatching { putInPhotos(png, key) } }
+            val put = png != null && withContext(Dispatchers.IO) { runCatching { putInPhotos(png, key) }.getOrDefault(false) }
+            Log.i("kid-photos", "the copy for Photos on leaving: ${if (put) "saved" else if (png == null) "the picture wasn't made" else "not saved"}")
         }
     }
 

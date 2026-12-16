@@ -43,6 +43,9 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
     private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val scope get() = vm.viewModelScope
 
+    /** M10: Smooth, a cross-fade while playing (KidSmooth.kt). */
+    val smooth = KidSmooth(vm, context)
+
     /** The open drawing is a flip book (Animation Assist on; Page Assist is something else). */
     val isFlipBook: Boolean get() = vm.animation?.pages == false
 
@@ -60,7 +63,10 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
     }
 
     /** The drawing in [folder] is gone. */
-    fun forget(folder: String) = keepFolder(folder, false)
+    fun forget(folder: String) {
+        keepFolder(folder, false)
+        smooth.forget(folder) // M10: its Smooth setting goes too
+    }
 
     // ---- starting, opening and leaving ----
 
@@ -192,10 +198,10 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
 
     fun togglePlaying() {
         sheet = null
-        vm.togglePlaying()
+        smooth.toggle { sheet == null } // M10: with Smooth on, its pictures are read first
     }
 
-    fun stopPlaying() = vm.stopPlaying()
+    fun stopPlaying() = smooth.stop() // M10: reading Smooth's pictures stops too
 
     fun addFrame() {
         sheet = null
@@ -362,6 +368,7 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
 
     /** The MP4 video, made as ProCraft makes it, frame by frame (there and back once with Ping-Pong), into Movies. */
     private fun saveVideo(dir: File, cw: Int, ch: Int, fps: Int, pingPong: Boolean, now: Long, label: String): Boolean {
+        if (smooth.level != Smooth.OFF) return smooth.saveVideo(dir, cw, ch, fps, pingPong, now, label) // M10: with the in-betweens
         val s = vm.session ?: return false
         val mime = MediaFormat.MIMETYPE_VIDEO_AVC
         val (w, h) = VideoWriter.fit(cw, ch, FlipBook.movieSide(cw, ch), mime) ?: return false

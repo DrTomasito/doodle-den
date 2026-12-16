@@ -124,6 +124,7 @@ internal fun FlipGate(flip: KidFlipEngine, content: @Composable () -> Unit) {
 /** While the flip book plays, a touch on the canvas stops it (and paints nothing). */
 @Composable
 internal fun KidFlipCanvasGuard(flip: KidFlipEngine) {
+    KidSmoothLayer(flip.smooth) // M10: Smooth's picture while playing, "Getting ready…" before
     if (!flip.playing) return
     val stop by rememberUpdatedState(flip::stopPlaying)
     Box(
@@ -152,6 +153,8 @@ internal fun KidFlipSheets(engine: KidEngine) {
             onPingPong = { flip.changePlayback(if (it) AnimationPlayback.PING_PONG else AnimationPlayback.LOOP) },
             onSpeed = flip::changeSpeed,
             onOnion = flip::changeOnion,
+            smooth = flip.smooth.level, // M10
+            onSmooth = flip.smooth::change, // M10
             onDone = flip::closeSettings, // polish: changed settings saved
         )
         FlipSheet.FRAME -> FrameOptionsPanel(
@@ -318,6 +321,8 @@ internal fun FlipSettingsPanel(
     onSpeed: (FlipSpeed) -> Unit,
     onOnion: (OnionSkin) -> Unit,
     onDone: () -> Unit,
+    smooth: Smooth? = null, // M10: none, no Smooth row
+    onSmooth: (Smooth) -> Unit = {},
 ) {
     KidSheet(onDismiss = onDone) {
         Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -334,6 +339,12 @@ internal fun FlipSettingsPanel(
             SheetHeading("Onion skin")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 for ((n, o) in OnionSkin.entries.withIndex()) ChoiceButton(o.label, onionIcon(n), onion == o) { onOnion(o) }
+            }
+            if (smooth != null) { // M10: in-betweens while playing
+                SheetHeading("Smooth")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (sm in Smooth.entries) ChoiceButton(sm.label, smoothIcon(sm.inbetweens), smooth == sm) { onSmooth(sm) }
+                }
             }
             Spacer(Modifier.height(4.dp))
             KidWideButton("Done", KidGlyph.CLOSE, Kid.Button, Kid.Ink, Modifier.width(220.dp), onClick = onDone)

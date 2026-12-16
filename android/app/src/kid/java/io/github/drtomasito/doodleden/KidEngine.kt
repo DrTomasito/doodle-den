@@ -49,6 +49,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     val history = KidHistory(vm, this) // M6: the history strip's pictures, and going back to one (KidHistory.kt)
 
+    val comic = KidComic(vm, this, app) // M11: comic pages, their panels and speech bubbles (KidComic.kt)
     val game = KidGame(vm, this, app) // M13: the two-tablet drawing game (KidGame.kt)
 
     /** The app's name as the tablet shows it (given at build time). */
@@ -179,6 +180,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     fun delete(a: Artwork) {
         prefs.edit().remove(photoKey(a.dir.name)).apply()
         flip.forget(a.dir.name) // flip book: its gallery badge goes with it
+        comic.forget(a.dir.name) // M11: and a comic's
         vm.deleteArtwork(a)
     }
 
@@ -188,12 +190,12 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val canRedo: Boolean get() = vm.canRedo
 
     fun undo() {
-        coloring.undo() // M2: in a coloring picture a layer switch goes back with its stroke
+        if (!comic.undo()) coloring.undo() // M2: in a coloring picture a layer switch goes back with its stroke; M11: a comic's bubble in one tap
         history.poke() // M6: the strip follows at once
     }
 
     fun redo() {
-        coloring.redo() // M2
+        if (!comic.redo()) coloring.redo() // M2; M11
         history.poke() // M6
     }
 

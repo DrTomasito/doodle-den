@@ -35,11 +35,12 @@ fun KidRoot(vm: CanvasViewModel) {
         if (engine.onCanvas && engine.game.playing) {
             KidGameScreen(engine) // M13: a two-tablet game's drawing (GameScreens.kt)
         } else if (engine.onCanvas) {
-            ScanGate(engine.scan) { FlipGate(engine.flip) { ColoringGate(engine.coloring) { KidDrawing(engine) } } }
+            ScanGate(engine.scan) { FlipGate(engine.flip) { ComicGate(engine.comic) { ColoringGate(engine.coloring) { KidDrawing(engine) } } } } // M11: ComicGate
         } else {
             KidHome(engine)
         }
         ScanFlow(engine.scan) // M4: the scanner, the camera app and the scan's preview, over the home screen
+        ComicChooserFlow(engine.comic, engine.opening) // M11: a new comic's layout chooser, over the home screen
         if (!engine.onCanvas) GameLobby(engine.game) // M13: finding the other tablet, over the home screen
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")

@@ -6,9 +6,12 @@
 Installs the APK, starts it, and walks its screens as a child would, with pen taps and pen strokes
 sent through adb (a pen tap that drifts a few pixels, as tools/tap.py on the laptop sends them):
 home, New drawing (one stroke), home, New drawing left untouched (it should leave no card), New
-coloring picture (one stroke, Color, a scribble and Magic!, Fill and a fill tap), New flip book (Add Frame), and the
-grown-ups' panel with Credits and licences (closed once with the system's Back and once with its
-own Back button). A screenshot of each screen goes into the screenshots folder, the log beside it.
+flip book (Add Frame), the grown-ups' panel with Credits and licences (closed once with the system's
+Back and once with its own Back button), and last a New coloring picture (a box on Outline, Color,
+a scribble and Magic!, Fill and a fill tap), the heaviest for the emulator's software graphics, so
+a slow moment there never keeps the other screens from being opened (B38); before each of its
+steps the check waits for the engine to be quiet. A screenshot of each screen goes into the
+screenshots folder, the log beside it.
 
 The live canvas comes out black or blank in the emulator's screenshots (its software graphics),
 though what is drawn is there: the home screen's cards, read from the saved drawings, show it.
@@ -204,6 +207,37 @@ def canvas_shown_since(since: str) -> bool:
     return said.strip().isdigit() and int(said.strip()) > 0
 
 
+def engine_busy_lines(since: str) -> int:
+    """How many times since then the engine said something held its canvas or the app's thread
+    (a frame held it, a thread waited 1000 ms for it, the app's thread didn't answer)."""
+    # (only the app's own lines; the pattern bracketed so adbd's log of this command never matches it)
+    said = shell(f"logcat -d -T {since} -s procraft:W ProCraft:W | grep -c -E \"[t]he canvas|hasn'[t] answered\"", timeout=30)
+    return int(said.strip()) if said.strip().isdigit() else 0
+
+
+def settle(what: str, quiet: float = 6, most: float = 75) -> bool:
+    """P3 (B38): waits until the engine has said nothing of a held canvas for [quiet] seconds (at
+    most [most]): what was drawn laid and shown, so the next step isn't queued behind it. On the
+    emulator's software graphics a stroke's frames can hold the canvas for seconds after the pen
+    lifts, and a tap then waits for all of it (Android closes an app that leaves a tap 5 s
+    unanswered). A real hang still shows: the engine never goes quiet, or the app stops responding."""
+    since = device_seconds()
+    started = time.time()
+    seen, quiet_from = -1, time.time()
+    while time.time() - started < most and app_running():
+        n = engine_busy_lines(since)
+        if n != seen:
+            seen, quiet_from = n, time.time()
+        elif time.time() - quiet_from >= quiet:
+            if time.time() - started > quiet + 4:
+                print(f"  {what}: the engine was quiet after {time.time() - started:.0f} s", flush=True)
+            return True
+        time.sleep(2)
+    if app_running():
+        warnings.append(f"{what}: the engine was still busy after {most:.0f} s")
+    return False
+
+
 def screen_size() -> tuple[int, int]:
     m = re.findall(r"(\d+)x(\d+)", shell("wm", "size"))
     w, h = map(int, m[-1]) if m else (2400, 1600)
@@ -321,29 +355,6 @@ def walk() -> None:
         shot("home-after-untouched")
     end_step()
 
-    step("New coloring picture: a stroke, then Color, a scribble and Magic!, Fill and a fill tap")
-    if open_new("New coloring picture"):
-        shot("coloring-new")
-        # a closed box on Outline (each corner overshot: an injected stroke tapers at its ends)
-        x1, y1, x2, y2 = cx - 260, cy - 200, cx + 260, cy + 200
-        stroke(x1 - 40, y1, x2 + 40, y1)
-        stroke(x2, y1 - 40, x2, y2 + 40)
-        stroke(x2 + 40, y2, x1 - 40, y2)
-        stroke(x1, y2 + 40, x1, y1 - 40)
-        shot("coloring-outline")
-        if tap("Color"):
-            # M7: a scribble inside the box, then Magic! fills the box with its colour
-            stroke(cx - 120, cy - 60, cx + 120, cy + 60)
-            if tap("Magic!"):
-                time.sleep(3)
-                shot("coloring-magic")
-            if tap("Fill"):
-                shell("input", "stylus", "tap", str(cx), str(cy))
-                time.sleep(3)
-                shot("coloring-fill")
-        go_home()
-    end_step()
-
     step("New flip book: Add Frame")
     if open_new("New flip book"):
         shot("flipbook-new")
@@ -392,6 +403,36 @@ def walk() -> None:
                             warnings.append("the credits' Back button didn't close them")
             tap("Done", 15)
             shot("home-end")
+    end_step()
+
+    # last (B38): the heaviest screen for the emulator; before each step the engine is let finish
+    step("New coloring picture: a box, then Color, a scribble and Magic!, Fill and a fill tap")
+    if open_new("New coloring picture"):
+        shot("coloring-new")
+        # a closed box on Outline (each corner overshot: an injected stroke tapers at its ends)
+        x1, y1, x2, y2 = cx - 260, cy - 200, cx + 260, cy + 200
+        stroke(x1 - 40, y1, x2 + 40, y1)
+        stroke(x2, y1 - 40, x2, y2 + 40)
+        stroke(x2 + 40, y2, x1 - 40, y2)
+        stroke(x1, y2 + 40, x1, y1 - 40)
+        settle("the box on Outline")
+        shot("coloring-outline")
+        if tap("Color"):
+            settle("Color chosen")
+            # M7: a scribble inside the box, then Magic! fills the box with its colour
+            stroke(cx - 120, cy - 60, cx + 120, cy + 60)
+            settle("the scribble")
+            if tap("Magic!"):
+                settle("Magic!")
+                shot("coloring-magic")
+            if tap("Fill"):
+                shell("input", "stylus", "tap", str(cx), str(cy))
+                settle("the fill")
+                shot("coloring-fill")
+        if go_home():
+            shot("home-end-coloring")
+    if not app_running():
+        warnings.append("the app was closed during the coloring picture (see the log: an \"isn't responding\" is counted below)")
     end_step()
     time.sleep(3)
 

@@ -262,6 +262,8 @@ private fun BottomColors(engine: KidEngine, onMore: () -> Unit) {
         // one row: the swatches share what the recent colours and More leave; two: the whole width
         val forSwatches = if (oneRow) maxWidth - 520.dp else maxWidth - 40.dp
         val swatch = swatchSize(forSwatches, KidPalette.size)
+        // M8: on the Sketch layer the colours dim, its light blue shown over them (SketchLayer.kt)
+        SketchColors(sketching = engine.coloring.fixedColor != null, onNote = { engine.chooseColor(ColoringRules.SKETCH_BLUE) }) {
         KidPanel {
             ColorBar(
                 palette = KidPalette,
@@ -273,5 +275,6 @@ private fun BottomColors(engine: KidEngine, onMore: () -> Unit) {
                 oneRow = oneRow,
             )
         }
+        } // M8
     }
 }

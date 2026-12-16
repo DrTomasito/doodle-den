@@ -176,7 +176,7 @@ class GameRulesTest {
         assertEquals("Turn: You", GameWords.banner(practice = true, mine = true, name = "You"))
         assertEquals("Passing to Dad…", GameWords.passing("Dad", practice = false, nextIsHere = false))
         assertEquals("Passing to the other tablet…", GameWords.passing("You", practice = false, nextIsHere = false))
-        assertEquals("Now it's You's turn…", GameWords.passing("You", practice = true, nextIsHere = true))
+        assertEquals("Next: You…", GameWords.passing("You", practice = true, nextIsHere = true))
         assertEquals("Join Dad's game", GameWords.joinLabel("Dad", 0, 1))
         assertEquals("Join the game", GameWords.joinLabel("", 0, 1))
         assertEquals("Join game 2", GameWords.joinLabel("", 1, 2))

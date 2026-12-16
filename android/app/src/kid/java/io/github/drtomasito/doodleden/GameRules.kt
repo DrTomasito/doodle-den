@@ -230,7 +230,7 @@ object GameWords {
 
     /** Said while the last dot's stroke can still be taken back. */
     fun passing(nextName: String, practice: Boolean, nextIsHere: Boolean): String = when {
-        practice || nextIsHere -> "Now it's $nextName's turn…"
+        practice || nextIsHere -> "Next: $nextName…"
         nextName == YOU -> "Passing to the other tablet…"
         else -> "Passing to $nextName…"
     }

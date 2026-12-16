@@ -141,6 +141,8 @@ class KidSmooth(private val vm: CanvasViewModel, context: Context) {
     }
 
     private fun play(canStart: () -> Boolean) {
+        // (pictures of the drawings as they were are never shown)
+        movie = null
         val smooth = level
         val s = vm.session
         if (smooth == Smooth.OFF || s == null) {
@@ -159,7 +161,8 @@ class KidSmooth(private val vm: CanvasViewModel, context: Context) {
         val m = s.viewMatrix()
         val scale = if (m.size >= 6) hypot(m[2], m[3]) else 1f
         val side = SmoothPlay.pictureSide(maxOf(w, h), maxOf(w, h) * scale, count)
-        val key = listOf(runCatching { s.info().revision }.getOrNull(), count, vm.background)
+        // the drawings as they are now: any stroke, undo, layer or setting changes it (the revision alone misses strokes)
+        val key = listOf(runCatching { s.edits() }.getOrNull(), runCatching { s.info().revision }.getOrNull(), count, vm.background)
         val kept = pictures?.takeIf { it.session === s && it.key == key && it.pictures.size == count && (it.side >= side || it.side >= maxOf(w, h)) }
         if (kept != null) {
             movie = SmoothMovie(kept.pictures, order, places, w, h)
@@ -167,7 +170,6 @@ class KidSmooth(private val vm: CanvasViewModel, context: Context) {
             return
         }
         pictures = null
-        movie = null
         preparing = true
         job = scope.launch {
             val read = withContext(Dispatchers.Default) {

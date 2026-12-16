@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,7 +17,7 @@ import org.robolectric.annotation.Config
 
 /** M10: the flip book's settings with Smooth (Off, A little, A lot), shown with plain values, tapped. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w1400dp-h900dp")
+@Config(sdk = [35], qualifiers = "w1400dp-h1300dp")
 class SmoothScreensTest {
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -35,7 +34,7 @@ class SmoothScreensTest {
                 smooth = Smooth.LITTLE, onSmooth = { did += it },
             )
         }
-        compose.onNodeWithText("Smooth").performScrollTo().assertExists()
+        compose.onNodeWithText("Smooth").assertExists()
         // the onion skin's choices first, then Smooth's (the same words)
         val offs = compose.onAllNodesWithText("Off")
         val littles = compose.onAllNodesWithText("A little")
@@ -45,9 +44,9 @@ class SmoothScreensTest {
         littles[0].assertIsNotSelected()
         littles[1].assertIsSelected()
         lots[1].assertIsNotSelected()
-        lots[1].performScrollTo().performClick()
-        offs[1].performScrollTo().performClick()
-        compose.onNodeWithText("Done").performScrollTo().performClick()
+        lots[1].performClick()
+        offs[1].performClick()
+        compose.onNodeWithText("Done").performClick()
         assertEquals(listOf(Smooth.LOT, Smooth.OFF, "done"), did)
     }
 

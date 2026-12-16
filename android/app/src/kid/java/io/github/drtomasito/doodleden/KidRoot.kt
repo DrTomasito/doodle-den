@@ -32,12 +32,15 @@ fun KidRoot(vm: CanvasViewModel) {
         // M2: ColoringGate makes a new coloring picture's layers before the drawing shows
         // polish: FlipGate does the same for a new flip book's frames (so Undo starts greyed)
         // M4: ScanGate makes a scanned picture's layers before the drawing shows
-        if (engine.onCanvas) {
+        if (engine.onCanvas && engine.game.playing) {
+            KidGameScreen(engine) // M13: a two-tablet game's drawing (GameScreens.kt)
+        } else if (engine.onCanvas) {
             ScanGate(engine.scan) { FlipGate(engine.flip) { ColoringGate(engine.coloring) { KidDrawing(engine) } } }
         } else {
             KidHome(engine)
         }
         ScanFlow(engine.scan) // M4: the scanner, the camera app and the scan's preview, over the home screen
+        if (!engine.onCanvas) GameLobby(engine.game) // M13: finding the other tablet, over the home screen
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }

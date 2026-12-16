@@ -88,6 +88,7 @@ internal fun KidHome(engine: KidEngine) {
         },
         // M4: scan a paper drawing into a coloring picture (KidScan.kt, ScanScreens.kt)
         HomeAction("Scan a drawing", KidGlyph.SCAN, ScanFill) { engine.scan.start(root.width, root.height) },
+        HomeAction("Draw together", KidGlyph.TOGETHER, GameFill) { engine.game.openLobby() }, // M13: the two-tablet game (GameScreens.kt)
     )
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
         engine.windowSize(constraints.maxWidth, constraints.maxHeight)

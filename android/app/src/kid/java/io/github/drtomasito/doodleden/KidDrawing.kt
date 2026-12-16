@@ -241,8 +241,9 @@ internal fun TraysButton(trays: Boolean, onClick: () -> Unit) {
 }
 
 /** The brushes, then More (the special brushes), then the eraser, top to bottom (polish: fitted to the height, KidRail.kt). */
+// M13: internal (the game's screen shows it too)
 @Composable
-private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier) {
+internal fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier) {
     val paint = rgbColor(engine.color)
     val current = engine.currentBrushId
     val brushes = engine.railBrushes.map { (brush, info) ->
@@ -255,8 +256,9 @@ private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier)
 }
 
 /** The colours along the bottom: one row on a wide screen, two on a narrow one. */
+// M13: internal (the game's screen shows it too)
 @Composable
-private fun BottomColors(engine: KidEngine, onMore: () -> Unit) {
+internal fun BottomColors(engine: KidEngine, onMore: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
         val oneRow = colorsOnOneRow(maxWidth)
         // one row: the swatches share what the recent colours and More leave; two: the whole width

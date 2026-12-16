@@ -49,6 +49,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     val history = KidHistory(vm, this) // M6: the history strip's pictures, and going back to one (KidHistory.kt)
 
+    val game = KidGame(vm, this, app) // M13: the two-tablet drawing game (KidGame.kt)
+
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
 

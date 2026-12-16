@@ -29,6 +29,7 @@ enum class KidGlyph {
     // polish: the home screen's own pictures (a new drawing, a new flip book, a scanned drawing)
     DRAWING, FLIP_BOOK, SCAN,
     HISTORY, // M6: a clock with an arrow going back round it
+    TOGETHER, // M13: two pencils drawing on one sheet (GameScreens.kt)
 }
 
 fun KidBrushIcon.glyph(): KidGlyph = when (this) {
@@ -291,6 +292,7 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
             }
         }
         KidGlyph.HISTORY -> historyClock(ink, line) // M6
+        KidGlyph.TOGETHER -> drawTogether(ink, paint, line) // M13
         KidGlyph.EYE, KidGlyph.EYE_HIDDEN -> {
             val eye = Path().apply {
                 moveTo(0.08f * w, 0.50f * h)

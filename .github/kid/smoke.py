@@ -257,9 +257,12 @@ def main() -> int:
           f"ABIs {shell('getprop', 'ro.product.cpu.abilist').strip()}, native bridge {shell('getprop', 'ro.dalvik.vm.native.bridge').strip() or 'none'}", flush=True)
 
     step("Install and start")
-    # a tablet's screen: 2400 x 1600 pixels at 240 dpi (1600 x 1067 dp), lying down
-    shell("wm", "size", "2400x1600")
-    shell("wm", "density", "240")
+    # a tablet's screen in dp (1600 x 1067 dp, lying down) at 1500 x 1000 pixels and 150 dpi: the
+    # layouts are those of 2400 x 1600 at 240 dpi, with 0.4 times the pixels. The emulator draws in
+    # software, and a four-layer coloring picture at 2400 x 1600 held it up for a minute at a time
+    # (B38), so the screens after it were never opened.
+    shell("wm", "size", "1500x1000")
+    shell("wm", "density", "150")
     shell("settings", "put", "system", "accelerometer_rotation", "0")
     shell("settings", "put", "system", "user_rotation", "0")
     # Android's own "Viewing full screen" tip (shown once over a full-screen app) covers the app's window

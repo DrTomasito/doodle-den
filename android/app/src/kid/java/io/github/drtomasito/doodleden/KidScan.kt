@@ -49,6 +49,11 @@ import kotlinx.coroutines.withTimeoutOrNull
  * become a new drawing of their own, as ProCraft's "new from a picture" makes one; Background and
  * Color are made below them before the drawing screen shows ([ScanGate] waits for [finishSetup]),
  * when no change is an undo step yet (as with a new coloring picture, see [KidColoring]).
+ *
+ * Milestone 9, a flip book from paper: asked first ([kind]), the scanner takes up to 12 pages;
+ * each is cleaned as Keep my colors cleans a scan and kept ([paper], KidPaperFlip.kt), shown on
+ * the pages screen (more can be added, by scanner or camera), and made into a new flip book: the
+ * first page its one layer, the others made frames before it shows ([finishSetup]).
  */
 class KidScan internal constructor(private val vm: CanvasViewModel, context: Context) {
     private val app: Context = context.applicationContext
@@ -58,6 +63,9 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
     enum class Stage {
         /** Nothing under way. */
         IDLE,
+
+        /** M9: asked what the scan is for, one drawing or flip book pages (the scanner is told how many pages). */
+        CHOOSING,
 
         /** The scanner asked for (Play services may be fetching it): it opens when ready. */
         STARTING,
@@ -79,6 +87,9 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
 
         /** His lines shown, with the two sliders. */
         PREVIEW,
+
+        /** M9: a flip book's pages shown, to make it of or to add more to. */
+        PAGES,
 
         /** The coloring picture being made. */
         MAKING,
@@ -117,6 +128,22 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
     /** M5: a new plain drawing was made from a scan: it starts with the default brush, as a new drawing does (see [takeFreshDrawing]). */
     private var freshDrawing = false
 
+    /** M9: what the scan is for, as chosen first. */
+    var kind by mutableStateOf(ScanKind.ONE_DRAWING)
+        private set
+
+    /** M9: a flip book's pages, scanned so far. */
+    internal val paper = PaperFlipPages(context)
+
+    /** M9: the new drawing being made is a flip book from paper, of these pages' files (the first is its one layer). */
+    private var flipFiles: List<File>? = null
+
+    /** M9: its frames are being made. */
+    private var flipSetupRunning = false
+
+    /** M9: a flip book from paper is being made (its frames, before it shows). */
+    val makingFlipBook: Boolean get() = flipFiles != null
+
     /** A new coloring picture from a scan asked for: its layers are made once its session is there, before it shows. */
     var setupPending by mutableStateOf(false)
         private set
@@ -143,7 +170,31 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         specks = PaperToLines.DEFAULT_SPECKS
         mode = ScanMode.LINES // M5: Just my lines to start with
         fromCamera = false
+        kind = ScanKind.ONE_DRAWING // M9: what it is for, asked first
+        paper.clear()
+        stage = Stage.CHOOSING
+    }
+
+    /** M9: "One drawing" or "Flip book" chosen: the scanner opens. */
+    fun choose(k: ScanKind) {
+        if (stage != Stage.CHOOSING) return
+        kind = k
         stage = Stage.STARTING
+    }
+
+    /** M9: the last page came from the camera app (adding another opens it again), not the scanner. */
+    val byCamera: Boolean get() = fromCamera
+
+    /** M9: making a flip book from paper (else one drawing). */
+    private val flip: Boolean get() = kind == ScanKind.FLIP_BOOK
+
+    /** M9: where a scanner or camera put away goes back to: a flip book's pages, if it has some, else the home screen. */
+    private fun putAway(): Stage = if (flip && paper.pages.isNotEmpty()) Stage.PAGES else Stage.IDLE
+
+    /** M9: "Add more pages" (or "Add another page" after a photo): the scanner (or the camera app) again. */
+    fun addPages() {
+        if (stage != Stage.PAGES || !paper.canAdd) return
+        stage = if (fromCamera) Stage.CAMERA_WANTED else Stage.STARTING
     }
 
     /**
@@ -155,7 +206,7 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         val options = GmsDocumentScannerOptions.Builder()
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-            .setPageLimit(1)
+            .setPageLimit(if (flip) PaperFlipBook.scannerLimit(paper.pages.size) else 1) // M9: a flip book's pages
             .setGalleryImportAllowed(true)
             .build()
         try {
@@ -190,7 +241,14 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
     internal fun scanned(resultCode: Int, data: android.content.Intent?) {
         if (stage != Stage.SCANNING) return
         if (resultCode != Activity.RESULT_OK) {
-            stage = Stage.IDLE
+            stage = putAway() // M9
+            return
+        }
+        if (flip) { // M9: every page, in the order scanned
+            val uris = runCatching { GmsDocumentScanningResult.fromActivityResultIntent(data)?.pages?.mapNotNull { it.imageUri } }
+                .onFailure { AppLog.e(TAG, "the scanner's result couldn't be read", it) }
+                .getOrNull()
+            if (uris.isNullOrEmpty()) cantScan("the scanner gave no pages", null) else readPages(uris)
             return
         }
         val uri = runCatching { GmsDocumentScanningResult.fromActivityResultIntent(data)?.pages?.firstOrNull()?.imageUri }
@@ -205,7 +263,7 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
 
     /** "Take a photo instead" (or Try again after one): the camera app asked for. */
     fun photoInstead() {
-        if (stage != Stage.CANT_SCAN && stage != Stage.PREVIEW && stage != Stage.IDLE) return
+        if (stage != Stage.CANT_SCAN && stage != Stage.PREVIEW && stage != Stage.IDLE && stage != Stage.PAGES) return
         fromCamera = true
         stage = Stage.CAMERA_WANTED
     }
@@ -223,7 +281,7 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
 
     /** No camera app on the tablet. */
     internal fun noCamera() {
-        stage = Stage.IDLE
+        stage = putAway() // M9
         vm.message = "There's no camera app to take a photo with."
     }
 
@@ -231,15 +289,21 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
     internal fun photographed(taken: Boolean) {
         if (stage != Stage.PHOTOGRAPHING) return
         if (!taken) {
-            stage = Stage.IDLE
+            stage = putAway() // M9
             return
         }
-        read(photoUri())
+        if (flip) readPages(listOf(photoUri())) else read(photoUri()) // M9: a flip book's page
     }
 
     /** "Not now": back to the home screen. */
     fun cancel() {
         if (stage == Stage.MAKING || stage == Stage.READING) return
+        // M9: the scanner put away while adding pages goes back to them; from the pages, they go
+        if (stage != Stage.PAGES && putAway() == Stage.PAGES) {
+            stage = Stage.PAGES
+            return
+        }
+        paper.clear()
         forget()
         stage = Stage.IDLE
     }
@@ -298,6 +362,54 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
             preview = read.preview
             shownMode = read.mode
             stage = Stage.PREVIEW
+        }
+    }
+
+    /**
+     * M9: a flip book's pages at [uris] read and cleaned, one after another, added to [paper] (the
+     * pages screen says which is being cleaned); then the pages shown. A page that doesn't work
+     * leaves the others.
+     */
+    private fun readPages(uris: List<Uri>) {
+        stage = Stage.READING
+        val sw = screenWidth
+        val sh = screenHeight
+        scope.launch {
+            paper.add(uris, sw, sh, ::decode)
+            if (stage != Stage.READING) return@launch
+            if (paper.pages.isEmpty()) {
+                paper.clear()
+                stage = Stage.IDLE
+                vm.message = "Oops, those pages didn't work. Try again."
+                return@launch
+            }
+            stage = Stage.PAGES
+        }
+    }
+
+    /**
+     * M9: "Make my flip book": the first page opens as a new drawing (as "Use it" opens a scan);
+     * the other pages are made its frames, and it a flip book, before it shows ([finishSetup]).
+     */
+    fun makeFlipBook() {
+        if (stage != Stage.PAGES || paper.pages.isEmpty()) return
+        if (vm.opening || vm.session != null) return
+        stage = Stage.MAKING
+        val files = paper.pages.map { it.file }
+        flipFiles = files
+        setupPending = true
+        vm.newFromPicture(Uri.fromFile(files.first()))
+        scope.launch {
+            val opened = withTimeoutOrNull(OPEN_WAIT_MS) { snapshotFlow { vm.screen }.first { it == Screen.CANVAS } }
+            if (opened == null) {
+                // (ProCraft said why, if it could)
+                AppLog.i(TAG, "the flip book from paper didn't open")
+                flipFiles = null
+                setupPending = false
+                stage = Stage.PAGES
+                return@launch
+            }
+            stage = Stage.IDLE
         }
     }
 
@@ -408,6 +520,10 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
      */
     fun finishSetup() {
         if (!setupPending) return
+        flipFiles?.let { // M9: a flip book from paper
+            finishFlipBook(it)
+            return
+        }
         setupPending = false
         val s = vm.session ?: return
         val md = setupMode
@@ -423,6 +539,47 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
             vm.refresh()
         }
         if (vm.canUndo) AppLog.i(TAG, "making the scanned picture left undo steps")
+    }
+
+    /**
+     * M9: the new drawing (the first page) made a flip book of [files] ([PaperFlipSetup]): each
+     * other page a frame above it, in order, Animation Assist on, the first frame current. Its
+     * canvas isn't made yet (the drawing screen waits, [ScanGate]), so none of it is an undo step;
+     * the pages' pictures are read off the main thread meanwhile. The pages are let go of after.
+     */
+    private fun finishFlipBook(files: List<File>) {
+        if (flipSetupRunning) return
+        val s = vm.session
+        if (s == null) {
+            flipFiles = null
+            paper.clear()
+            setupPending = false
+            return
+        }
+        flipSetupRunning = true
+        scope.launch {
+            var made: PaperFlipSetup.Made? = null
+            try {
+                made = PaperFlipSetup.run(files.size, SessionFrames(vm, s, files))
+                if (made == null) {
+                    AppLog.i(TAG, "a flip book from paper had ${s.layers().size} layers: left as it is")
+                } else {
+                    // it starts with the default brush in black, as a new flip book does
+                    freshDrawing = true
+                }
+            } catch (e: Exception) {
+                AppLog.e(TAG, "making the flip book from paper failed", e)
+                vm.message = "Oops, the flip book didn't work. Try again."
+            } finally {
+                vm.refresh()
+                flipFiles = null
+                paper.clear()
+                flipSetupRunning = false
+                setupPending = false
+            }
+            made?.let { PaperFlipBook.madeNote(it.frames, files.size) }?.let { vm.message = it }
+            if (vm.canUndo) AppLog.i(TAG, "making the flip book from paper left undo steps")
+        }
     }
 
     /** M5: whether the drawing just opened is a plain drawing made from a scan (asked once, as it opens: see KidEngine.canvasOpened). */

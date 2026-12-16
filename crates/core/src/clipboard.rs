@@ -476,9 +476,14 @@ impl CanvasSession {
         })?;
         let mut guard = self.shared.lock();
         let st = &mut *guard;
-        // only what is painted is sent (the new layer is clear elsewhere): a copied layer comes
-        // the canvas's size, often mostly clear
-        if let (Some(canvas), Some(gpu), Some(rect)) =
+        // not shown yet (an artwork's frames made before its canvas is): the layer's pixels kept
+        // for when it is, as an opened artwork's wait (they were lost). Shown: only what is
+        // painted is sent (the new layer is clear elsewhere): a copied layer comes the canvas's
+        // size, often mostly clear
+        if st.canvas.is_none() {
+            st.pending_pixels.retain(|(at, _)| at.0 != id);
+            st.pending_pixels.push((LayerId(id), crate::project::Opened::Pixels(pixels)));
+        } else if let (Some(canvas), Some(gpu), Some(rect)) =
             (st.canvas.as_mut(), st.gpu.as_ref(), crate::layer_ops::painted_rect(&pixels, w))
         {
             let part = if rect == IRect::from_size(w, h) {
@@ -549,6 +554,18 @@ impl CanvasSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_put_in_before_the_canvas_is_made_keeps_its_pixels() {
+        let s = CanvasSession::new(4, 2);
+        let photo = ThumbnailImage { width: 4, height: 2, rgba: [255, 0, 0, 128].repeat(8) };
+        let id = s.insert_frame(photo, false).expect("a frame put in");
+        let st = s.shared.lock();
+        assert!(st.canvas.is_none());
+        let kept = st.pending_pixels.iter().find(|(at, _)| at.0 == id).map(|(_, p)| p.clone());
+        // premultiplied, as layers hold them
+        assert_eq!(kept, Some(crate::project::Opened::Pixels([128, 0, 0, 128].repeat(8))));
+    }
 
     #[test]
     fn flips_mirror_rows_and_columns() {

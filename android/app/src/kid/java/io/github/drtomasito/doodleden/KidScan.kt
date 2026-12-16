@@ -308,6 +308,13 @@ class KidScan internal constructor(private val vm: CanvasViewModel, context: Con
         stage = Stage.IDLE
     }
 
+    /** P3: page [index] of a flip book's pages taken out; the last one taken out, back to the home screen. */
+    fun removePage(index: Int) {
+        if (stage != Stage.PAGES) return
+        paper.remove(index)
+        if (paper.pages.isEmpty()) cancel()
+    }
+
     /** "Try again": the scanner (or the camera app) again. */
     fun tryAgain() {
         if (stage != Stage.PREVIEW) return

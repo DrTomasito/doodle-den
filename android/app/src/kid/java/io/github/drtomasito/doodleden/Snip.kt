@@ -180,11 +180,15 @@ internal class SnipTouch(
     }
 }
 
-/** The swipe going on, shown over the canvas as a dotted line (window pixels, x then y; nothing when empty). */
+/**
+ * The swipe going on, shown over the canvas as a dotted line ([trail]: window pixels, x then y;
+ * nothing when empty). Read as it is drawn, so a pen's move redraws the line and nothing else.
+ */
 @Composable
-internal fun SnipTrail(points: List<Float>) {
+internal fun SnipTrail(trail: () -> List<Float>) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     Canvas(Modifier.fillMaxSize().onGloballyPositioned { origin = it.boundsInWindow().topLeft }) {
+        val points = trail()
         if (points.size < 2) return@Canvas
         val path = Path()
         for (i in 0 until points.size / 2) {

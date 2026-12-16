@@ -80,7 +80,7 @@ internal fun ColoringGate(coloring: KidColoring, content: @Composable () -> Unit
     }
     Box(Modifier.fillMaxSize()) {
         content()
-        SnipTrail(coloring.snipTrail) // M14: the Snip swipe going on
+        SnipTrail { coloring.snipTrail } // M14: the Snip swipe going on
         coloring.blocked?.let { why ->
             BlockedQuestion(why, coloring.blockedLayer, onFix = { coloring.answerBlocked(true) }, onNo = { coloring.answerBlocked(false) })
         }

@@ -109,9 +109,10 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         p.current?.let(::useTool)
     }
 
-    /** The drawing is being left: Stay inside off. */
+    /** The drawing is being left: Stay inside off, and its switch on an ordinary drawing with it (the next one starts free). */
     fun closed() {
         runCatching { vm.session?.setStayInside(false) }
+        drawingStayInside = false
     }
 
     /** What each layer paints with, kept while the app runs (not saved). */
@@ -163,8 +164,8 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
 
     /**
      * Stay inside on an ordinary drawing (not a coloring picture or a flip book): each stroke keeps
-     * between the lines of what it starts in, reading the whole picture (off at first; kept while
-     * the app runs).
+     * between the lines of what it starts in, reading the whole picture (off as each drawing
+     * opens, so a pen that won't go past a line is never a surprise).
      */
     var drawingStayInside by mutableStateOf(false)
         private set

@@ -142,6 +142,8 @@ internal fun KidDrawing(engine: KidEngine) {
                 moreBrushes = false
             },
             onClose = { moreBrushes = false },
+            preview = engine.brushLooks::picture, // P3 (B11)
+            loadPreviews = { engine.brushLooks.load(specials.map { it.first }) }, // P3
         )
     }
     KidFlipSheets(engine) // flip book: its panels, and Saving… while its movie is made

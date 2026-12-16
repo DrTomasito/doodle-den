@@ -18,8 +18,10 @@ import io.github.artcraftandroid.procraft.core.PluginSlider
 import io.github.artcraftandroid.procraft.core.ThumbnailImage
 import io.github.artcraftandroid.procraft.core.ToolKind
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Milestone 2, smart coloring, on the engine: making a coloring picture, its three layer buttons,
@@ -327,6 +329,35 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         // the fill keeps out of the same small gaps in the lines as the Stay inside brush, closed
         // by the engine (the plugin's closing let fills through on the tablet, B29)
         runCatching { vm.session?.setFillClosesGaps(true) }.onFailure { AppLog.e(TAG, "the fill's gap closing couldn't be set", it) }
+    }
+
+    // ---- M7: Magic scribble ----
+
+    /** Magic! is at work: a second tap meanwhile does nothing. */
+    private var magicAtWork = false
+
+    /**
+     * Magic! tapped (on the Color layer): every shape of the Outline holding a scribble fills with
+     * the colour scribbled most in it, up to the lines, as one undo step. Worked out by the engine
+     * off the main thread; if no shape held a scribble, he is told to scribble one first.
+     */
+    fun magic() {
+        if (magicAtWork || !ColoringRules.magicOffered(picture?.current)) return
+        val s = vm.session ?: return
+        magicAtWork = true
+        vm.viewModelScope.launch {
+            val filled = try {
+                withContext(Dispatchers.Default) { s.magicScribble().toInt() }
+            } catch (e: Exception) {
+                AppLog.e(TAG, "magic scribble failed", e)
+                -1
+            } finally {
+                magicAtWork = false
+            }
+            AppLog.i(TAG, "magic scribble filled $filled shapes")
+            if (vm.session === s) vm.refresh()
+            ColoringRules.magicSaid(filled)?.let { vm.message = it }
+        }
     }
 
     // ---- a stroke stopped by a hidden or locked layer ----

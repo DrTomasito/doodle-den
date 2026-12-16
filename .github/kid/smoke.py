@@ -6,7 +6,7 @@
 Installs the APK, starts it, and walks its screens as a child would, with pen taps and pen strokes
 sent through adb (a pen tap that drifts a few pixels, as tools/tap.py on the laptop sends them):
 home, New drawing (one stroke), home, New drawing left untouched (it should leave no card), New
-coloring picture (one stroke, Color, Fill and a fill tap), New flip book (Add Frame), and the
+coloring picture (one stroke, Color, a scribble and Magic!, Fill and a fill tap), New flip book (Add Frame), and the
 grown-ups' panel with Credits and licences (closed once with the system's Back and once with its
 own Back button). A screenshot of each screen goes into the screenshots folder, the log beside it.
 
@@ -318,7 +318,7 @@ def walk() -> None:
         shot("home-after-untouched")
     end_step()
 
-    step("New coloring picture: a stroke, then Color, Fill and a fill tap")
+    step("New coloring picture: a stroke, then Color, a scribble and Magic!, Fill and a fill tap")
     if open_new("New coloring picture"):
         shot("coloring-new")
         # a closed box on Outline (each corner overshot: an injected stroke tapers at its ends)
@@ -328,10 +328,16 @@ def walk() -> None:
         stroke(x2 + 40, y2, x1 - 40, y2)
         stroke(x1, y2 + 40, x1, y1 - 40)
         shot("coloring-outline")
-        if tap("Color") and tap("Fill"):
-            shell("input", "stylus", "tap", str(cx), str(cy))
-            time.sleep(3)
-            shot("coloring-fill")
+        if tap("Color"):
+            # M7: a scribble inside the box, then Magic! fills the box with its colour
+            stroke(cx - 120, cy - 60, cx + 120, cy + 60)
+            if tap("Magic!"):
+                time.sleep(3)
+                shot("coloring-magic")
+            if tap("Fill"):
+                shell("input", "stylus", "tap", str(cx), str(cy))
+                time.sleep(3)
+                shot("coloring-fill")
         go_home()
     end_step()
 

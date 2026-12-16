@@ -112,6 +112,7 @@ internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier, h
         onEye = coloring::toggleEye,
         onFill = coloring::fill,
         onStayInside = coloring::toggleStayInside,
+        onMagic = coloring::magic, // M7
         modifier = modifier,
         horizontal = horizontal,
         layers = picture.layers, // M8
@@ -155,9 +156,11 @@ internal fun ColoringPanel(
     modifier: Modifier = Modifier,
     horizontal: Boolean = false,
     layers: List<ColoringLayer> = ColoringLayer.entries, // M8
+    onMagic: (() -> Unit)? = null, // M7: Magic!, on the Color layer (none: not shown)
 ) {
     val fill = ColoringRules.fillOffered(current)
     val stay = ColoringRules.stayInsideOffered(current)
+    val magic = onMagic != null && ColoringRules.magicOffered(current) // M7
     // a layer's button and its eye, side by side
     val layerButtons: @Composable (ColoringLayer, Dp, Dp) -> Unit = { which, width, height ->
         Row(horizontalArrangement = Arrangement.spacedBy(if (horizontal) STRIP_INNER_GAP else ColoringBarSizes.GAP.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -170,13 +173,16 @@ internal fun ColoringPanel(
     if (horizontal) {
         // polish: the strip, for a tablet held upright
         BoxWithConstraints(modifier) {
-            val toolWidths = listOfNotNull(STRIP_FILL.value.takeIf { fill }, STRIP_STAY_INSIDE.value.takeIf { stay })
+            val toolWidths = listOfNotNull(STRIP_FILL.value.takeIf { fill }, STRIP_STAY_INSIDE.value.takeIf { stay }, STRIP_MAGIC.value.takeIf { magic })
             val oneRow = ColoringBarSizes.stripOneRow(maxWidth.value, layers.size, toolWidths) // M8
             val tools: @Composable (Boolean) -> Unit = { divider ->
-                if (divider && (fill || stay)) Box(Modifier.width(2.dp).height(56.dp).background(Kid.Line))
+                if (divider && (fill || stay || magic)) Box(Modifier.width(2.dp).height(56.dp).background(Kid.Line))
                 if (fill) ColoringButton("Fill", selected = filling, width = STRIP_FILL, onClick = onFill) { ink -> drawBucket(ink, paint) }
                 if (stay) {
                     ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = STRIP_STAY_INSIDE, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                }
+                if (magic && onMagic != null) { // M7
+                    ColoringButton("Magic!", selected = false, width = STRIP_MAGIC, onClick = onMagic) { ink -> drawMagicWand(ink, paint) }
                 }
             }
             KidPanel {
@@ -190,7 +196,7 @@ internal fun ColoringPanel(
                         if (oneRow) tools(true)
                     }
                     // M8: four layers leave the tools too little room on a narrow screen: a row of their own
-                    if (!oneRow && (fill || stay)) {
+                    if (!oneRow && (fill || stay || magic)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(ColoringBarSizes.GAP.dp), verticalAlignment = Alignment.CenterVertically) { tools(false) }
                     }
                 }
@@ -200,7 +206,7 @@ internal fun ColoringPanel(
     }
     BoxWithConstraints(modifier) {
         // M8: the buttons as tall as fit the height (the layers', and room for the tools')
-        val rowHeight = ColoringBarSizes.buttonHeight(maxHeight.value, layers.size + COLUMN_TOOL_ROWS).dp
+        val rowHeight = ColoringBarSizes.buttonHeight(maxHeight.value, layers.size + COLUMN_TOOL_ROWS + (if (magic) 1 else 0)).dp
         KidPanel {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -208,7 +214,7 @@ internal fun ColoringPanel(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 for (which in layers) layerButtons(which, 132.dp, rowHeight)
-                if (fill || stay) {
+                if (fill || stay || magic) {
                     Box(Modifier.width(194.dp).height(2.dp).background(Kid.Line))
                 }
                 if (fill) {
@@ -217,6 +223,9 @@ internal fun ColoringPanel(
                 if (stay) {
                     // on: filled with the accent, as a chosen tool is
                     ColoringButton("Stay inside", selected = ColoringRules.stayInsideShownOn(filling, stayInside), width = 194.dp, height = rowHeight, onClick = onStayInside) { ink -> drawStayInside(ink, paint) }
+                }
+                if (magic && onMagic != null) { // M7
+                    ColoringButton("Magic!", selected = false, width = 194.dp, height = rowHeight, onClick = onMagic) { ink -> drawMagicWand(ink, paint) }
                 }
             }
         }
@@ -232,6 +241,7 @@ private val STRIP_INNER_GAP = ColoringBarSizes.STRIP_INNER_GAP.dp
 /** Fill's and Stay inside's widths on the strip. */
 private val STRIP_FILL = 96.dp
 private val STRIP_STAY_INSIDE = 112.dp
+private val STRIP_MAGIC = 88.dp // M7
 
 /** The tool buttons the column keeps room for under the layers (Fill and Stay inside; one more as buttons are added). */
 private const val COLUMN_TOOL_ROWS = 2

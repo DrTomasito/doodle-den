@@ -486,7 +486,7 @@ fn farthest(threshold: f32) -> u8 {
 
 /// How much a pixel at each distance takes a fill at `threshold` (0..1): fully within it,
 /// fading out over [`FADE`] past it.
-fn weights(threshold: f32) -> [u8; 256] {
+pub(crate) fn weights(threshold: f32) -> [u8; 256] {
     let t = threshold.clamp(0.0, 1.0) * 255.0;
     let fade = FADE * 255.0;
     std::array::from_fn(|d| {
@@ -496,7 +496,7 @@ fn weights(threshold: f32) -> [u8; 256] {
 }
 
 /// The largest difference of two premultiplied pixels' channels.
-fn distance(a: &[u8; 4], b: &[u8; 4]) -> u8 {
+pub(crate) fn distance(a: &[u8; 4], b: &[u8; 4]) -> u8 {
     a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0)
 }
 

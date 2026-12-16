@@ -89,7 +89,7 @@ impl Closer {
     }
 
     /// The filled pixels further from every wall than the ball reaches.
-    fn rooms(&self) -> Vec<u64> {
+    pub(crate) fn rooms(&self) -> Vec<u64> {
         let (n, h, w) = (self.n, self.h, self.w);
         let ball = self.ball();
         let reach = ball.len().saturating_sub(1);

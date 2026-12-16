@@ -347,7 +347,7 @@ fn region_within(pixels: &[u8], width: u32, height: u32, seed: (u32, u32), under
 
 /// The widest gap in its lines a region of a `width` x `height` picture doesn't go through, in
 /// pixels: [`GAP_SHARE`] of the longer side, between [`GAP_LEAST`] and [`GAP_MOST`].
-fn gap_for(width: u32, height: u32) -> u32 {
+pub(crate) fn gap_for(width: u32, height: u32) -> u32 {
     ((width.max(height) as f32 * GAP_SHARE).round() as u32).clamp(GAP_LEAST, GAP_MOST)
 }
 

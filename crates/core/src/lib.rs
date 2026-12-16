@@ -116,6 +116,8 @@ mod log_notes;
 mod lost;
 #[cfg(test)]
 mod low_storage_tests;
+// Magic scribble (kid app, M7)
+mod magic_scribble;
 #[cfg(test)]
 mod many_brushes_tests;
 mod memory_ceiling;

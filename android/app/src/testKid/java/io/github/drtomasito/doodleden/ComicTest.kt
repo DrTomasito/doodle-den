@@ -270,6 +270,19 @@ class ComicTest {
     }
 
     @Test
+    fun aBubbleThatJustFitsNeverFails() {
+        assertEquals(5f, Bubbles.keepWithin(9f, 0f, 5f))
+        assertEquals(2f, Bubbles.keepWithin(9f, 2.00001f, 1.99999f), 1e-3f)
+        // panels of every size round a bubble's that only just fits
+        for (side in 60..400 step 7) {
+            val panel = listOf(ComicRect(10f, 10f, 10f + side * 1.7f, 10f + side.toFloat()))
+            for (kind in BubbleKind.entries) for (size in BubbleSize.entries) {
+                Bubbles.place(kind, size, ComicPoint(20f, 20f), panel, wideW, wideH)?.let { Bubbles.shape(it) }
+            }
+        }
+    }
+
+    @Test
     fun noPanelsNoBubble() {
         assertNull(Bubbles.place(BubbleKind.SPEECH, BubbleSize.SMALL, ComicPoint(10f, 10f), emptyList(), wideW, wideH))
     }

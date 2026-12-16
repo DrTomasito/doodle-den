@@ -264,12 +264,15 @@ object Bubbles {
         w *= f
         h *= f
         tail *= f
-        val cx = at.x.coerceIn(room.left + w / 2f, room.right - w / 2f)
-        val cy = at.y.coerceIn(room.top + h / 2f, room.bottom - tail - h / 2f)
+        val cx = keepWithin(at.x, room.left + w / 2f, room.right - w / 2f)
+        val cy = keepWithin(at.y, room.top + h / 2f, room.bottom - tail - h / 2f)
         val lean = if (cx <= panel.centerX) 1f else -1f
         val body = ComicRect(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
         return BubblePlace(kind, body, ComicPoint(cx + lean * 0.24f * w, body.bottom + tail), edge)
     }
+
+    /** [v] kept between [low] and [high]; halfway between them if rounding left no room ([low] past [high]). */
+    internal fun keepWithin(v: Float, low: Float, high: Float): Float = if (low > high) (low + high) / 2f else v.coerceIn(low, high)
 
     /** [p]'s outline (all inside its body and down to its tail's tip). */
     fun shape(p: BubblePlace): BubbleShape = when (p.kind) {

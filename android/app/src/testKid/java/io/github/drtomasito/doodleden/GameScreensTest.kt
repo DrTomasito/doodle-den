@@ -141,9 +141,13 @@ class GameScreensTest {
         val log = GameLog()
         log.add(0, 1, GameStroke("marker", 0xEF4444, 0.3f, false, 20f, true, listOf(GamePoint(10f, 10f, 0.5f, t = 0), GamePoint(400f, 300f, 0.8f, t = 60))))
         log.add(1, 2, GameStroke("", 0xFFFFFF, -1f, true, 30f, true, listOf(GamePoint(200f, 200f, 1f, t = 0))))
+        // (the clock moved by hand: left to itself it runs the replay to its end at once)
+        compose.mainClock.autoAdvance = false
         compose.setContent { GameReplay(log.turns(), listOf("Me", "Dad"), onClose = { did += "close" }) }
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithText("Turn 1: Me").assertExists()
+        compose.mainClock.advanceTimeBy(5000)
+        compose.onNodeWithText("Turn 2: Dad").assertExists()
         compose.onNodeWithText("Close").performClick()
         assertEquals(listOf("close"), did)
     }

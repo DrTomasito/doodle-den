@@ -67,7 +67,8 @@ class GameMatchTest {
 
     private fun s(): GameStroke {
         n++
-        return GameStroke("marker", n, 0.3f, false, 20f, true, listOf(GamePoint(n.toFloat(), 1f, 0.5f, t = 0), GamePoint(n + 10f, 5f, 0.7f, t = 30)))
+        return GameStroke("marker", n, 0.3f, false, 20f, true, listOf(GamePoint(n.toFloat(), 1f, 0f, t = 0), GamePoint(n + 10f, 5f, 1f, t = 30)))
+        // (pressures the wire carries exactly: it keeps pressure to 1/65535)
     }
 
     @Test

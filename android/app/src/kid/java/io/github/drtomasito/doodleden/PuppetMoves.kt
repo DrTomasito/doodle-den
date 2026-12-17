@@ -187,10 +187,21 @@ object PuppetMoves {
                 }
                 is Ground.Shape -> (ground - lowestShape(puppet, own.copy(shift = own.shift.copy(y = 0f)))) / h - g.lift
             }
-            MoveFrame(own.copy(shift = own.shift.copy(y = if (y.isFinite()) y else 0f)), millis = k.millis)
+            val sh = own.shift
+            MoveFrame(
+                Pose(
+                    own.directions.mapValues { (_, v) -> neat(v, 1000f) },
+                    sh.copy(x = neat(sh.x, 10000f), y = neat(if (y.isFinite()) y else 0f, 10000f), turn = neat(sh.turn, 1000f), stretch = neat(sh.stretch, 10000f)),
+                    own.face,
+                ),
+                millis = k.millis,
+            )
         }
         return Move(kind.id, kind.title, puppet.skeleton, frames, if (kind.loops) SmoothEnd.LOOP else SmoothEnd.ONCE, Smooth.LITTLE, curve = true)
     }
+
+    /** [v] rounded to 1/[per] (so the files are tidy and never say -0). */
+    private fun neat(v: Float, per: Float): Float = Math.round(v * per) / per
 
     /** The lowest point (page y, as drawn) of [feet]'s tips in [pose]. */
     private fun lowestFoot(puppet: Puppet, pose: Pose, feet: List<String>): Float {

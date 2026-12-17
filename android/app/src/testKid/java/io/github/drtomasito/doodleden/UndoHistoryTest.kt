@@ -18,6 +18,9 @@ class UndoHistoryTest {
         var at = 0
         private var made = 0L
 
+        /** M16: the steps that made the picture (undoing one leaves no coloring picture). */
+        val setup = HashSet<Long>()
+
         fun make(name: String) {
             steps.subList(at, steps.size).clear()
             steps += HistoryStep(++made, name)
@@ -36,11 +39,15 @@ class UndoHistoryTest {
             repeat(ColoringRules.MOST_STEPS_A_TAP) {
                 if (at == 0) return
                 val step = steps[--at]
-                if (ColoringRules.isSetup(step.name)) {
-                    at++
-                    return
+                // (M16: as KidColoring tells them apart: a step of making the picture leaves none)
+                when (ColoringRules.afterUndo(step.name, stillColoring = step.made !in setup)) {
+                    ColoringRules.AfterUndo.PUT_BACK -> {
+                        at++
+                        return
+                    }
+                    ColoringRules.AfterUndo.STOP -> return
+                    ColoringRules.AfterUndo.GO_ON -> {}
                 }
-                if (!ColoringRules.isLayerSwitch(step.name)) return
             }
         }
 
@@ -51,7 +58,10 @@ class UndoHistoryTest {
             }
             repeat(ColoringRules.MOST_STEPS_A_TAP) {
                 if (at == steps.size) return
-                if (!ColoringRules.isLayerSwitch(steps[at++].name)) return
+                val step = steps[at++].name
+                // M16: a layer he added comes back with its name
+                if (at < steps.size && ColoringRules.redoTakesNext(step, steps[at].name)) at++
+                if (!ColoringRules.isLayerSwitch(step)) return
             }
         }
 
@@ -272,5 +282,85 @@ class UndoHistoryTest {
         assertEquals(101, s.keys.size)
         assertEquals(-51L, s.keys.first())
         assertEquals(100, s.current)
+    }
+
+    // ---- M16: New layer, a layer moved, a layer removed ----
+
+    /** A coloring picture: a stroke, New layer tapped on the Outline (made, named, the Outline locked), a stroke on it. */
+    private fun withNewLayer(): FakeEngine = FakeEngine(grouped = true).apply {
+        make(stroke)
+        make("new layer")
+        make("rename layer")
+        make("lock layer")
+        make(stroke)
+    }
+
+    @Test
+    fun aNewLayerIsAPlaceOfItsOwnWithItsName() {
+        val e = withNewLayer()
+        // the start, the stroke, the new layer (named, the Outline locked), the stroke on it
+        assertEquals(listOf(0L, 1L, 2L, 5L), e.states().keys)
+        e.undo()
+        assertEquals(4, e.at)
+        // one tap takes the new layer away, with its name and the lock after it
+        e.undo()
+        assertEquals(1, e.at)
+        assertEquals(1, e.states().current)
+        // and one brings it back with its name
+        e.redo()
+        assertEquals(3, e.at)
+        assertEquals(2, e.states().current)
+        e.redo()
+        assertEquals(5, e.at)
+        assertEquals(3, e.states().current)
+    }
+
+    @Test
+    fun aNewLayerJumpsToEveryPlaceFromEveryPlace() {
+        val e = withNewLayer()
+        e.make("move layer")
+        e.make("select layer")
+        e.make("delete layer")
+        val places = e.states().keys.size
+        // the start, the stroke, the new layer, the stroke on it, the move (with the layer button), the removal
+        assertEquals(6, places)
+        for (from in 0 until places) {
+            for (to in 0 until places) {
+                e.at = e.steps.size
+                e.goTo(from)
+                assertEquals("to $from first", from, e.states().current)
+                e.goTo(to)
+                assertEquals("from $from to $to", to, e.states().current)
+            }
+        }
+    }
+
+    @Test
+    fun aMoveOrARemovalIsOneTapOfUndo() {
+        val e = FakeEngine(grouped = true)
+        e.make(stroke)
+        e.make("move layer")
+        e.make("select layer")
+        e.make("delete layer")
+        e.undo()
+        assertEquals(3, e.at)
+        e.undo()
+        // the layer button goes with the step before it (the move)
+        assertEquals(1, e.at)
+        e.undo()
+        assertEquals(0, e.at)
+    }
+
+    @Test
+    fun aStepOfMakingThePictureIsStillPutBack() {
+        val e = FakeEngine(grouped = true)
+        e.make("rename layer")
+        e.setup += 1L
+        e.make(stroke)
+        e.undo()
+        assertEquals(1, e.at)
+        // the rename made the picture: undoing it leaves none, so it is put back
+        e.undo()
+        assertEquals(1, e.at)
     }
 }

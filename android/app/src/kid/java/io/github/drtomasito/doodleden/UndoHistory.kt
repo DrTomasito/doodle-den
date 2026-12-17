@@ -64,7 +64,7 @@ object UndoHistory {
 
     /** Whether [step] is no place of its own, but part of the one before it. */
     fun goesWithBefore(step: HistoryStep, grouped: Boolean): Boolean =
-        grouped && (ColoringRules.isLayerSwitch(step.name) || ColoringRules.isSetup(step.name))
+        grouped && ColoringRules.groupsWithBefore(step.name) // M16: a layer he added is a place of its own
 }
 
 /** A picture in the strip: place [index] (key [key]), its [picture] if one was taken, and whether it is [current]. */

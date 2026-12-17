@@ -45,8 +45,7 @@ class ColoringRulesTest {
         assertNull(ColoringRules.detect(coloring().map { it.copy(reference = false) }))
         // another layer is the reference
         assertNull(ColoringRules.detect(coloring().map { it.copy(reference = it.name == "Color") }))
-        // a fourth layer
-        assertNull(ColoringRules.detect(coloring() + layer(4, "Layer 4")))
+        // (M16: a fourth layer is one he added: see ColoringLayersRulesTest)
         // a group or a mask among them
         assertNull(ColoringRules.detect(coloring().map { if (it.name == "Color") it.copy(plain = false) else it }))
         // a name twice
@@ -205,8 +204,8 @@ class ColoringRulesTest {
         assertNull(old!!.sketch)
         assertNull(old.layer(ColoringLayer.SKETCH))
         assertEquals(listOf(ColoringLayer.OUTLINE, ColoringLayer.COLOR, ColoringLayer.BACKGROUND), old.layers)
-        // not with a fifth, a second Sketch, or a Sketch that is a group
-        assertNull(ColoringRules.detect(withSketch() + layer(5, "Layer 5")))
+        // not with a second Sketch, or a Sketch that is a group (M16: a fifth layer is one he added)
+        assertNotNull(ColoringRules.detect(withSketch() + layer(5, "Layer 5")))
         assertNull(ColoringRules.detect(withSketch() + layer(5, "Sketch")))
         assertNull(ColoringRules.detect(withSketch().map { if (it.name == "Sketch") it.copy(plain = false) else it }))
     }

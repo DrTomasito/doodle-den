@@ -29,8 +29,19 @@ data class LayerFacts(
     val plain: Boolean,
 )
 
-/** A drawing seen as a coloring picture: its layers (M8: the Sketch, once it has one). */
-data class ColoringPicture(val outline: LayerFacts, val color: LayerFacts, val background: LayerFacts, val sketch: LayerFacts? = null) {
+/**
+ * A drawing seen as a coloring picture: its layers (M8: the Sketch, once it has one; M16: and the
+ * layers he added, [added], each a colour layer of his own), and [order], all of them as they lie
+ * now, top first (he can drag them into any order: the bar's buttons follow it).
+ */
+data class ColoringPicture(
+    val outline: LayerFacts,
+    val color: LayerFacts,
+    val background: LayerFacts,
+    val sketch: LayerFacts? = null,
+    val added: List<LayerFacts> = emptyList(), // M16
+    val order: List<LayerFacts> = listOfNotNull(outline, sketch, color, background) + added, // M16
+) {
     /** [which]'s layer; none only for a Sketch not made yet (M8). */
     fun layer(which: ColoringLayer): LayerFacts? = when (which) {
         ColoringLayer.OUTLINE -> outline
@@ -42,8 +53,40 @@ data class ColoringPicture(val outline: LayerFacts, val color: LayerFacts, val b
     /** M8: the layers it has, top to bottom (a button each). */
     val layers: List<ColoringLayer> get() = ColoringLayer.entries.filter { layer(it) != null }
 
-    /** The layer painting goes to now, if it is one of its layers. */
-    val current: ColoringLayer? get() = ColoringLayer.entries.firstOrNull { layer(it)?.current == true }
+    /**
+     * What the layer painting goes to now is, for the tools (null: none of its layers). M16: a
+     * layer he added is a colour layer (Fill, Stay inside and Magic! work on it as on Color).
+     */
+    val current: ColoringLayer? get() = currentId?.let(::roleOf)
+
+    // ---- M16: layers by id (the bar's buttons, in the order the layers lie) ----
+
+    /** The id of the layer painting goes to now, if it is one of its layers. */
+    val currentId: ULong? get() = order.firstOrNull { it.current }?.id
+
+    /** Which of the picture's own layers [id] is; null for one he added (or none of its layers). */
+    fun kindOf(id: ULong): ColoringLayer? = ColoringLayer.entries.firstOrNull { layer(it)?.id == id }
+
+    /** Whether [id] is a layer he added (only those can be removed). */
+    fun isAdded(id: ULong): Boolean = added.any { it.id == id }
+
+    /** What [id] is for the tools: its own kind, or a colour layer if he added it (null: not its layer). */
+    fun roleOf(id: ULong): ColoringLayer? = kindOf(id) ?: ColoringLayer.COLOR.takeIf { isAdded(id) }
+
+    /** The bar's layer buttons, top first, as the layers lie. */
+    val slots: List<ColoringSlot> get() = order.map { l ->
+        val kind = kindOf(l.id)
+        ColoringSlot(l.id, kind, kind?.label ?: l.name.trim().ifEmpty { ColoringRules.ADDED_WORD }, l.visible)
+    }
+
+    /** Whether another layer may be added ([ColoringRules.MOST_LAYERS] in all at most). */
+    val canAdd: Boolean get() = order.size < ColoringRules.MOST_LAYERS
+}
+
+/** M16: one layer button of a coloring picture: its layer's [id], which of its own layers it is ([kind]; null: one he added), its [label], and whether it [shown]. */
+data class ColoringSlot(val id: ULong, val kind: ColoringLayer?, val label: String, val shown: Boolean = true) {
+    /** A layer he added (it can be removed). */
+    val added: Boolean get() = kind == null
 }
 
 /** The tool in use, as far as Stay inside is concerned. */
@@ -63,20 +106,80 @@ object ColoringRules {
     val MADE_BOTTOM_UP: List<ColoringLayer> = listOf(ColoringLayer.BACKGROUND, ColoringLayer.COLOR, ColoringLayer.OUTLINE)
 
     /**
-     * [layers] (the engine's list, in any order) as a coloring picture, or null if it isn't one:
-     * plain layers named Outline, Color and Background (any case, spaces around ignored), Outline
-     * the reference layer, and (M8) a fourth named Sketch or none (one made before the Sketch).
+     * [layers] (the engine's list, top first, though any order is read) as a coloring picture, or
+     * null if it isn't one: plain layers named Outline, Color and Background (any case, spaces
+     * around ignored), Outline the reference layer, (M8) one named Sketch or none (one made before
+     * the Sketch), and (M16) any number of other plain layers: those he added, in any order. A
+     * name of its own layers twice is no coloring picture.
      */
     fun detect(layers: List<LayerFacts>): ColoringPicture? {
-        if (layers.size !in 3..4 || layers.any { !it.plain }) return null
-        fun named(which: ColoringLayer) = layers.singleOrNull { it.name.trim().equals(which.label, ignoreCase = true) }
-        val outline = named(ColoringLayer.OUTLINE) ?: return null
-        val color = named(ColoringLayer.COLOR) ?: return null
-        val background = named(ColoringLayer.BACKGROUND) ?: return null
-        val sketch = named(ColoringLayer.SKETCH) // M8
-        if (layers.size == 4 && sketch == null) return null
+        if (layers.size < 3 || layers.any { !it.plain }) return null // M16: more than four (his added layers)
+        fun all(which: ColoringLayer) = layers.filter { it.name.trim().equals(which.label, ignoreCase = true) }
+        if (ColoringLayer.entries.any { all(it).size > 1 }) return null
+        val outline = all(ColoringLayer.OUTLINE).singleOrNull() ?: return null
+        val color = all(ColoringLayer.COLOR).singleOrNull() ?: return null
+        val background = all(ColoringLayer.BACKGROUND).singleOrNull() ?: return null
+        val sketch = all(ColoringLayer.SKETCH).singleOrNull() // M8
         if (!outline.reference) return null
-        return ColoringPicture(outline, color, background, sketch)
+        // M16: every other layer is one he added
+        val own = setOfNotNull(outline.id, color.id, background.id, sketch?.id)
+        return ColoringPicture(outline, color, background, sketch, added = layers.filter { it.id !in own }, order = layers)
+    }
+
+    // ---- M16: layers he adds, removes and drags into another order ----
+
+    /** The most layers a coloring picture may have, its own among them (Outline, Sketch, Color, Background: four more). */
+    const val MOST_LAYERS = 8
+
+    /** An added layer's name: [ADDED_WORD] and a number. */
+    const val ADDED_WORD = "Layer"
+
+    /** What is said when New layer is tapped with [MOST_LAYERS] already. */
+    const val ADD_FULL = "8 layers is the most. Remove a layer you added to make room."
+
+    /** What is said once a layer is added (the first time each run): how to move or remove one. */
+    const val ADD_SAID = "Hold a layer's button to move it, or let go to see more."
+
+    /** The question before a layer he added is removed. */
+    const val REMOVE_ASKED = "Remove this layer?"
+
+    /** The name for a new layer: "Layer 1", or the lowest number no layer named [taken] has (any case). */
+    fun addedName(taken: Collection<String>): String {
+        val used = taken.map { it.trim().lowercase() }.toSet()
+        var n = 1
+        while ("${ADDED_WORD.lowercase()} $n" in used) n++
+        return "$ADDED_WORD $n"
+    }
+
+    /** Whether [id] may be removed from [p]: only a layer he added, never Outline, Sketch, Color or Background. */
+    fun removable(p: ColoringPicture?, id: ULong): Boolean = p != null && p.isAdded(id)
+
+    /**
+     * The layer chosen once [id] is removed from [p]'s [ColoringPicture.order] (top first), if it
+     * was the one chosen: the one below it, else the one above it.
+     */
+    fun afterRemoving(p: ColoringPicture, id: ULong): ULong? {
+        val i = p.order.indexOfFirst { it.id == id }
+        if (i < 0) return null
+        return (p.order.getOrNull(i + 1) ?: p.order.getOrNull(i - 1))?.id
+    }
+
+    /**
+     * Where a button dragged from [from] (of [count], top first or left first) lands, moved by
+     * [moved] pixels with each button [pitch] pixels after the last: the nearest place, kept in the bar.
+     */
+    fun dropIndex(from: Int, moved: Float, pitch: Float, count: Int): Int {
+        if (count <= 0) return 0
+        val by = if (pitch > 0f && moved.isFinite()) kotlin.math.round(moved / pitch).toInt() else 0
+        return (from + by).coerceIn(0, count - 1)
+    }
+
+    /** [items] with the one at [from] moved to [to] (the others closing up and standing aside). */
+    fun <T> moved(items: List<T>, from: Int, to: Int): List<T> {
+        if (from !in items.indices || to !in items.indices || from == to) return items
+        val list = items.toMutableList()
+        list.add(to, list.removeAt(from))
+        return list
     }
 
     /** What tapping [which]'s button does: Outline unlocks itself; Color and Background lock it, so it can't be changed by accident. */
@@ -204,8 +307,15 @@ object ColoringRules {
     /** Undo steps a layer button makes: taken back (and brought back) together with the stroke next to them. */
     private val LAYER_SWITCH_STEPS = setOf("select layer", "lock layer", "unlock layer")
 
-    /** Undo steps only making a coloring picture makes (the kid screens never add or rename layers). */
+    /**
+     * Undo steps making a coloring picture makes. M16: New layer makes two of them too (a new layer,
+     * renamed); one of making the picture is told apart as undoing it leaves no coloring picture.
+     */
     private val SETUP_STEPS = setOf("new layer", "rename layer", "reference layer on")
+
+    /** M16: the steps of New layer: the layer made, then named. */
+    private const val NEW_LAYER = "new layer"
+    private const val RENAME_LAYER = "rename layer"
 
     /** The step's name in an undo or redo notice ("Undo select layer" → "select layer"), or null. */
     fun stepName(notice: String?): String? {
@@ -224,6 +334,35 @@ object ColoringRules {
 
     /** At most this many steps are taken back by one tap of Undo (a stroke and the layer switches before it). */
     const val MOST_STEPS_A_TAP = 8
+
+    /** M16: what Undo does after a step it took back. */
+    enum class AfterUndo { GO_ON, STOP, PUT_BACK }
+
+    /**
+     * M16: after [step] was undone, with the drawing [stillColoring] a coloring picture or not:
+     * a step of making the picture (it no longer is one) is put back; a layer button's step, or the
+     * name New layer gave, goes on to the step before; anything else (a stroke, a layer he added, moved
+     * or removed) was the tap's one thing.
+     */
+    fun afterUndo(step: String?, stillColoring: Boolean): AfterUndo = when {
+        isSetup(step) && !stillColoring -> AfterUndo.PUT_BACK
+        isLayerSwitch(step) || isRename(step) -> AfterUndo.GO_ON
+        else -> AfterUndo.STOP
+    }
+
+    /** M16: whether [step] redone takes [next] (the next step Redo has) with it: a new layer, its name. */
+    fun redoTakesNext(step: String?, next: String?): Boolean = isNamed(step, NEW_LAYER) && isRename(next)
+
+    /**
+     * Whether [step] is no place of its own in the history strip, but part of the place before it:
+     * a layer button's step, or a step of making the picture. M16: but a new layer is a place of its
+     * own (New layer tapped; Undo takes it back in one tap, with its name).
+     */
+    fun groupsWithBefore(step: String?): Boolean = isLayerSwitch(step) || (isSetup(step) && !isNamed(step, NEW_LAYER))
+
+    private fun isRename(step: String?) = isNamed(step, RENAME_LAYER)
+
+    private fun isNamed(step: String?, name: String) = step != null && step.trim().lowercase() == name
 }
 
 /** M8: the engine's calls making the Sketch layer (the session's in KidColoring, a fake in the tests). */

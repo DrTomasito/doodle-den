@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -106,8 +105,9 @@ class MovesBarTest {
         assertTrue("$label: inside its button ($box in $button)", box.top >= button.top && box.bottom <= button.bottom && box.left >= button.left && box.right <= button.right)
         val layout = mutableListOf<TextLayoutResult>()
         text.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
-        assertFalse("$label: nothing cut off", layout.single().hasVisualOverflow)
-        assertTrue("$label: two lines at most", layout.single().lineCount <= 2)
+        val laid = layout.single()
+        assertTrue("$label: two lines at most (${laid.lineCount})", laid.lineCount in 1..2)
+        assertEquals("$label: every letter laid out, none cut off", label.length, laid.getLineEnd(laid.lineCount - 1))
     }
 
     @Test

@@ -139,7 +139,7 @@ private fun MoveButton(
         Canvas(Modifier.weight(1f, fill = false).heightIn(max = size * 0.56f).aspectRatio(1f, matchHeightConstraintsFirst = true)) { picture(ink) }
         Spacer(Modifier.height(2.dp))
         Text(
-            label, color = ink, fontSize = if (long) 13.sp else 15.sp, lineHeight = if (long) 14.sp else 18.sp,
+            label, color = ink, fontSize = if (long) 13.sp else 15.sp,
             fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center,
         )
     }

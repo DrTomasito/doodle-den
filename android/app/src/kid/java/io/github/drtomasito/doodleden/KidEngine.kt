@@ -48,8 +48,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val scan = KidScan(vm, app) // M4: scan a paper drawing into a coloring picture (KidScan.kt)
 
     val history = KidHistory(vm, this) // M6: the history strip's pictures, and going back to one (KidHistory.kt)
-    val lapse = KidLapse(vm) // P3 (B38): no time-lapse in a drawing with a private layer (KidLapse.kt)
-    val brushLooks = KidBrushLooks(vm) { brushes } // P3 (B11): the tray's brushes as real strokes (KidBrushLooks.kt)
+    internal val lapse = KidLapse(vm) // P3 (B38): no time-lapse in a drawing with a private layer (KidLapse.kt)
+    internal val brushLooks = KidBrushLooks(vm) { brushes } // P3 (B11): the tray's brushes as real strokes (KidBrushLooks.kt)
 
     val comic = KidComic(vm, this, app) // M11: comic pages, their panels and speech bubbles (KidComic.kt)
 

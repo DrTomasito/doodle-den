@@ -70,6 +70,7 @@ internal fun KidHome(engine: KidEngine) {
     var deleting by remember { mutableStateOf<Artwork?>(null) }
     var grownUps by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) } // polish 2: the credits screen (KidCredits.kt)
+    var tidying by remember { mutableStateOf(false) } // P3: Tidy up blank drawings (TidyBlank.kt)
     LaunchedEffect(Unit) { engine.refreshGallery() }
     val actions = listOf(
         HomeAction("New drawing", KidGlyph.DRAWING, Kid.Accent) {
@@ -143,7 +144,9 @@ internal fun KidHome(engine: KidEngine) {
             onNo = { deleting = null },
         )
     }
-    if (grownUps) GrownUpsPanel(onCredits = { grownUps = false; credits = true }) { grownUps = false }
+    // P3: Tidy up blank drawings, and the door to the full editor (KidDoor.kt)
+    if (grownUps) GrownUpsPanel(onCredits = { grownUps = false; credits = true }, onTidy = { grownUps = false; tidying = true }, onFullEditor = { grownUps = false; KidDoor.full = true }) { grownUps = false }
+    if (tidying) TidyBlankFlow(engine) { tidying = false; grownUps = true } // P3
     // polish 2: Back goes back to the grown-ups' panel
     if (credits) KidCredits(engine.appLabel) { credits = false; grownUps = true }
 }
@@ -235,15 +238,20 @@ internal fun DrawingMenu(onCopy: () -> Unit, onDelete: () -> Unit, onClose: () -
 
 /** For grown-ups: the pen test, which build this is, and the credits. */
 @Composable
-private fun GrownUpsPanel(onCredits: () -> Unit, onClose: () -> Unit) {
+private fun GrownUpsPanel(onCredits: () -> Unit, onTidy: () -> Unit, onFullEditor: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     }
-    KidSheet(onDismiss = onClose) {
+    KidSheet(onDismiss = onClose, maxWidth = 720.dp) { // P3: wider, for the row of two more buttons
         Text("For grown-ups", color = Kid.Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Version $version", color = Kid.Ink.copy(alpha = 0.7f), fontSize = 15.sp, textAlign = TextAlign.Center)
         PenTestPanel()
+        // P3: tidying and the full editor, a row (so the panel is only a row taller)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            KidWideButton("Tidy up blank drawings", null, Kid.Button, Kid.Ink, onClick = onTidy)
+            KidWideButton("Open the full editor", null, Kid.Button, Kid.Ink, onClick = onFullEditor)
+        }
         // polish 2: Credits and licences beside Done (a row, so the panel is no taller)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             KidWideButton("Credits and licences", null, Kid.Button, Kid.Ink, onClick = onCredits)

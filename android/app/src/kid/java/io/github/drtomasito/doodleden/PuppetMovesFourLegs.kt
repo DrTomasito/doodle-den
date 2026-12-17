@@ -103,8 +103,8 @@ internal object FourLegMoves {
      * pair a little apart, the body rocking.
      */
     private fun run(): List<Key> {
-        val front = listOf(Leg(108f, 150f), Leg(45f, 55f), Leg(50f, 60f), Leg(86f, 92f))
-        val back = listOf(Leg(58f, 95f), Leg(88f, 96f), Leg(125f, 130f), Leg(110f, 160f))
+        val front = listOf(Leg(100f, 140f), Leg(45f, 55f), Leg(50f, 60f), Leg(86f, 92f))
+        val back = listOf(Leg(55f, 85f), Leg(80f, 88f), Leg(122f, 128f), Leg(88f, 135f))
         val pitch = listOf(2f, -8f, -3f, 7f)
         val lift = listOf(0.07f, 0f, 0.09f, 0f)
         val stretch = listOf(0.95f, 1.02f, 1.06f, 0.98f)

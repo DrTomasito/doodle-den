@@ -120,6 +120,12 @@ object FilmPlans {
         return FilmFit(k, (vw - sw * k) / 2f, (vh - sh * k) / 2f)
     }
 
+    /** How far saving is, 0..1, from [progress] as told (anything not a number counts as not started). */
+    fun done(progress: Float): Float = if (progress.isNaN()) 0f else progress.coerceIn(0f, 1f)
+
+    /** How far saving is as a whole percent, 0..100 (never fails, whatever [progress] is). */
+    fun percent(progress: Float): Int = Math.round(done(progress) * 100f)
+
     /** A saved movie's file name: "[title] 2026-12-24 09.30.05.mp4" (the move's name and when). */
     fun fileName(timeMillis: Long, title: String, zone: TimeZone = TimeZone.getDefault()): String {
         val format = SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).apply { timeZone = zone }

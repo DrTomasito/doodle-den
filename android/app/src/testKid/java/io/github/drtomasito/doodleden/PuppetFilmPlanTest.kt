@@ -122,6 +122,18 @@ class PuppetFilmPlanTest {
     }
 
     @Test
+    fun howFarSavingIsNeverFails() {
+        assertEquals(0, FilmPlans.percent(Float.NaN))
+        assertEquals(0f, FilmPlans.done(Float.NaN), 0f)
+        assertEquals(0, FilmPlans.percent(-3f))
+        assertEquals(40, FilmPlans.percent(0.4f))
+        assertEquals(100, FilmPlans.percent(1.7f))
+        assertEquals(100, FilmPlans.percent(Float.POSITIVE_INFINITY))
+        assertEquals(0, FilmPlans.percent(Float.NEGATIVE_INFINITY))
+        assertEquals(1f, FilmPlans.done(Float.POSITIVE_INFINITY), 0f)
+    }
+
+    @Test
     fun theMovieIsNamedAfterTheMoveAndTheChildIsTold() {
         val utc = TimeZone.getTimeZone("UTC")
         assertEquals("Karate kick 2026-12-24 09.30.05.mp4", FilmPlans.fileName(1798104605000L, "Karate kick", utc))

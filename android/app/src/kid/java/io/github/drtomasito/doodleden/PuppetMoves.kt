@@ -21,7 +21,7 @@ enum class MoveKind(val id: String, val title: String, val label: String, val lo
     JUMP("jump", "Jump", "Jump", false),
     DANCE("dance", "Dance", "Dance", true),
     FALL_OVER("fall_over", "Fall over", "Fall over", false),
-    KARATE_KICK("karate_kick", "Karate kick", "Kick", false),
+    KARATE_KICK("karate_kick", "Karate kick", "Karate kick", false),
     FLAP("flap", "Flap", "Flap", true),
     WAG("wag", "Wag", "Wag", true),
     IDLE("idle", "Idle", "Breathe", true),

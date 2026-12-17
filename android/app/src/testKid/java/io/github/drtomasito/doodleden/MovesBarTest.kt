@@ -7,6 +7,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -14,6 +17,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
@@ -67,7 +72,9 @@ class MovesBarTest {
     fun itShowsTheMovesGivenMarksTheOnePlayingAndTapsReachThem() {
         val doll = PuppetMoves.doll(MoveRig.TWO_LEGS)
         val choices = moveChoices(doll)
-        assertEquals(PuppetMoves.kindsFor(doll).map { it.label }, choices.map { it.label })
+        // every move it can do but Idle (breathing is what it does when nothing plays)
+        assertEquals(PuppetMoves.kindsFor(doll).filter { it != MoveKind.IDLE }.map { it.label }, choices.map { it.label })
+        assertTrue("Breathe" !in choices.map { it.label } && "idle" !in choices.map { it.id })
         show(choices, playing = "walk")
         compose.onNodeWithText("Walk").assertIsSelected()
         for (c in choices) {
@@ -82,7 +89,7 @@ class MovesBarTest {
         // a pen's tap drifts a few pixels: still a tap
         moved.clear()
         tapDrifting("Jump", inRow = true)
-        tapDrifting("Kick", inRow = true)
+        tapDrifting("Karate kick", inRow = true)
         assertEquals(listOf("jump", "karate_kick"), moved)
         compose.onNodeWithText("Loop").assertIsNotSelected()
         tapDrifting("Loop")
@@ -91,10 +98,64 @@ class MovesBarTest {
         assertEquals(1, saves)
     }
 
+    /** [label]'s words fit inside its button: none cut off, none outside it. */
+    private fun labelFits(label: String) {
+        val button = compose.onNodeWithText(label).getBoundsInRoot()
+        val text = compose.onNodeWithText(label, useUnmergedTree = true)
+        val box = text.getBoundsInRoot()
+        assertTrue("$label: inside its button ($box in $button)", box.top >= button.top && box.bottom <= button.bottom && box.left >= button.left && box.right <= button.right)
+        val layout = mutableListOf<TextLayoutResult>()
+        text.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layout)
+        assertFalse("$label: nothing cut off", layout.single().hasVisualOverflow)
+        assertTrue("$label: two lines at most", layout.single().lineCount <= 2)
+    }
+
+    @Test
+    fun everyLabelFitsItsButtonKarateKickOnTwoLinesIfItMustAndTheBigButtonsAreBig() {
+        val choices = moveChoices(PuppetMoves.doll(MoveRig.WINGS))
+        assertTrue("Karate kick" in choices.map { it.label })
+        show(choices)
+        for (c in choices) {
+            compose.onNodeWithText(c.label).performScrollTo()
+            labelFits(c.label)
+        }
+        for (label in listOf("Loop", "Save movie")) {
+            labelFits(label)
+            compose.onNodeWithText(label).assertWidthIsAtLeast(56.dp).assertHeightIsAtLeast(56.dp)
+        }
+    }
+
+    @Test
+    fun withNoMovesTheRowStillShowsLoopAndSaveMovie() {
+        show(emptyList())
+        compose.onNodeWithText("Loop").assertIsDisplayed()
+        compose.onNodeWithText("Save movie").assertIsDisplayed()
+        tapDrifting("Loop")
+        tapDrifting("Save movie")
+        assertEquals(1, loops)
+        assertEquals(1, saves)
+        assertTrue(moved.isEmpty())
+    }
+
+    @Test
+    fun savingShowsASensiblePercentWhateverItIsTold() {
+        show(emptyList(), saving = Float.NaN)
+        compose.onNodeWithText("Saving… 0%").assertIsDisplayed()
+        compose.onNodeWithText("Stop").assertWidthIsAtLeast(56.dp).assertHeightIsAtLeast(56.dp)
+        labelFits("Stop")
+    }
+
+    @Test
+    fun savingPastTheEndShowsAHundred() {
+        show(emptyList(), saving = 1.7f)
+        compose.onNodeWithText("Saving… 100%").assertIsDisplayed()
+    }
+
     @Test
     fun loopShowsOnAndSavingShowsHowFarWithStop() {
         show(moveChoices(PuppetMoves.doll(MoveRig.ONE_PIECE)), loop = true, saving = 0.4f)
         compose.onNodeWithText("Loop").assertIsSelected()
+        compose.onNodeWithText("Loop").assertWidthIsAtLeast(56.dp).assertHeightIsAtLeast(56.dp)
         compose.onNodeWithText("Saving… 40%").assertIsDisplayed()
         tapDrifting("Stop")
         assertEquals(1, stops)

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,7 +41,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 
 // Animation A3: the Moves row. Big picture buttons for the ready-made moves (a stick figure doing
 // the move, and a short label), scrolling sideways when they don't fit, then Loop and Save movie.
@@ -49,10 +50,13 @@ import kotlin.math.roundToInt
 /** A move's button: its move [id] (what is played), its short [label], and the stick-figure [picture] on it (none: just the label). */
 data class MoveChoice(val id: String, val label: String, val picture: StickFigure?, val kind: MoveKind? = MoveKind.byId(id))
 
-/** The buttons for the moves [puppet] can do, in order, each with its kind's picture for a character like it. */
+/**
+ * The buttons for the moves [puppet] can do, in order, each with its kind's picture for a character
+ * like it. Idle (breathing) has no button: it is what a puppet does when no move is playing.
+ */
 fun moveChoices(puppet: Puppet): List<MoveChoice> {
     val rig = PuppetMoves.rigOf(puppet)
-    return PuppetMoves.kindsFor(puppet).map { MoveChoice(it.id, it.label, PuppetSticks.buttonFigure(it, rig), it) }
+    return PuppetMoves.kindsFor(puppet).filter { it != MoveKind.IDLE }.map { MoveChoice(it.id, it.label, PuppetSticks.buttonFigure(it, rig), it) }
 }
 
 private val Near = Color(0xFF2F6FDE)
@@ -107,7 +111,7 @@ fun MovesBar(
     }
 }
 
-/** A big square button: a picture drawn by [picture] over a short [label], filled with the accent when [selected]. */
+/** A big square button: a picture drawn by [picture] over a short [label] (a long one on two lines if it must, the picture shrinking to make room), filled with the accent when [selected]. */
 @Composable
 private fun MoveButton(
     label: String,
@@ -126,26 +130,32 @@ private fun MoveButton(
             .alpha(if (enabled) 1f else 0.35f)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { this.selected = isOn }
-            .padding(vertical = 6.dp),
+            .padding(vertical = 6.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Canvas(Modifier.size(size * 0.56f)) { picture(ink) }
+        val long = label.length > 8
+        // the picture takes what room the label leaves (a label on two lines, "Karate kick", gets a smaller one)
+        Canvas(Modifier.weight(1f, fill = false).heightIn(max = size * 0.56f).aspectRatio(1f, matchHeightConstraintsFirst = true)) { picture(ink) }
         Spacer(Modifier.height(2.dp))
-        Text(label, color = ink, fontSize = if (label.length > 8) 13.sp else 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, textAlign = TextAlign.Center)
+        Text(
+            label, color = ink, fontSize = if (long) 13.sp else 15.sp, lineHeight = if (long) 14.sp else 18.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center,
+        )
     }
 }
 
 /** While a movie is being saved: how far it is, and Stop. */
 @Composable
 private fun SavingBox(saving: Float, size: Dp, onStop: () -> Unit) {
-    val percent = (saving.coerceIn(0f, 1f) * 100f).roundToInt()
+    val done = FilmPlans.done(saving)
+    val percent = FilmPlans.percent(saving)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(size * 1.3f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Saving… $percent%", color = Kid.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Spacer(Modifier.height(6.dp))
             Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(Kid.Button)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(saving.coerceIn(0f, 1f)).background(Kid.Accent))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(done).background(Kid.Accent))
             }
         }
         Spacer(Modifier.width(8.dp))

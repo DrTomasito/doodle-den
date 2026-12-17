@@ -85,14 +85,16 @@ class ColoringRulesTest {
     }
 
     @Test
-    fun anOrdinaryDrawingStaysInsideWithItsSwitchOnAndAFlipBookNever() {
+    fun anOrdinaryDrawingAndAFlipBookStayInsideWithTheirSwitchOn() {
         assertEquals(true, ColoringRules.drawingStayInside(switchOn = true, flipBook = false))
         assertEquals(false, ColoringRules.drawingStayInside(switchOn = false, flipBook = false))
-        assertEquals(false, ColoringRules.drawingStayInside(switchOn = true, flipBook = true))
-        // the button: on an ordinary drawing only (a coloring picture has its own on its bar)
+        // M15: a flip book too (the engine keeps to the frame drawn on, not its onion skins)
+        assertEquals(true, ColoringRules.drawingStayInside(switchOn = true, flipBook = true))
+        assertEquals(false, ColoringRules.drawingStayInside(switchOn = false, flipBook = true))
+        // the button: on an ordinary drawing and a flip book (a coloring picture has its own on its bar)
         assertEquals(true, ColoringRules.drawingStayInsideOffered(coloringPicture = false, flipBook = false))
         assertEquals(false, ColoringRules.drawingStayInsideOffered(coloringPicture = true, flipBook = false))
-        assertEquals(false, ColoringRules.drawingStayInsideOffered(coloringPicture = false, flipBook = true))
+        assertEquals(true, ColoringRules.drawingStayInsideOffered(coloringPicture = false, flipBook = true))
     }
 
     @Test

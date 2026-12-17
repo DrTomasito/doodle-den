@@ -19,6 +19,7 @@ import io.github.artcraftandroid.procraft.canvas.Screen
 import io.github.artcraftandroid.procraft.core.BrushInfo
 import io.github.artcraftandroid.procraft.core.BrushSetInfo
 import io.github.artcraftandroid.procraft.core.CanvasSession
+import io.github.artcraftandroid.procraft.core.GesturePurpose // P5
 import io.github.artcraftandroid.procraft.core.ToolKind
 import io.github.artcraftandroid.procraft.gallery.Artwork
 import io.github.artcraftandroid.procraft.ui.CanvasSpace
@@ -58,8 +59,16 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
 
-    /** The kid settings of the pen and the fingers, once (see [KidDefaults]). */
-    fun applyKidDefaults() = KidDefaults.applyOnce(app, vm)
+    /** P5: the grown-ups' settings (KidSettings.kt); Draw with a finger is ProCraft's own "Painting with a finger" switch. */
+    internal val settings = KidSettings(app) { on ->
+        if (vm.gestures.isOn(GesturePurpose.GENERAL, "FINGER_PAINT") != on) vm.gestures.set(GesturePurpose.GENERAL, "FINGER_PAINT", on)
+    }
+
+    /** The kid settings of the pen and the fingers, once (see [KidDefaults]); P5: then the grown-ups' finger setting. */
+    fun applyKidDefaults() {
+        KidDefaults.applyOnce(app, vm)
+        settings.applyFinger() // P5
+    }
 
     // ---- where the app is ----
 

@@ -4,8 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
-/** Polish round 3: the sure test of a blank drawing, from its saved files. */
+/** Polish round 3: the sure test of a blank drawing, from its saved files (Robolectric: for Android's org.json). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class BlankRulesTest {
     private val json = """{"format":"procraft-artwork","version":1,"name":"Drawing","document":{"layers":[]}}"""
     private val clear: (String) -> Boolean? = { true }

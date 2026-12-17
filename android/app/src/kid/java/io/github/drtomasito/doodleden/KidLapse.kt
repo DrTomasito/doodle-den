@@ -30,7 +30,7 @@ internal class KidLapse(private val vm: CanvasViewModel) {
     suspend fun watch() {
         snapshotFlow { vm.artworkFolder() to vm.layers.any { it.private } }
             .distinctUntilChanged()
-            .collect { (dir, private) -> if (dir != null && private) withContext(Dispatchers.IO) { offFor(dir) } }
+            .collect { (dir, hasPrivate) -> if (dir != null && hasPrivate) withContext(Dispatchers.IO) { offFor(dir) } }
     }
 
     private fun offFor(dir: File) {

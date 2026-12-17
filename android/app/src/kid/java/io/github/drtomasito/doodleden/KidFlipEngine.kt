@@ -142,7 +142,7 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
             keepFolder(folder, true)
             // M15: made one by the Flip book button and brought back by Redo, which brings
             // ProCraft's own starting settings: the kid ones again
-            if (byButton && vm.animation?.let(::engineStart) == true) vm.changeAnimation { kidStart(it) }
+            if (byButton && vm.animation?.let { engineStart(it) } == true) vm.changeAnimation { kidStart(it) }
         }
     }
 

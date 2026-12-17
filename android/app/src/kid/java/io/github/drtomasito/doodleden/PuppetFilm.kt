@@ -33,8 +33,8 @@ object PuppetFilm {
 
     /**
      * Makes [plan]'s movie and saves it to Photos as "[title] (date).mp4", in Movies in a folder
-     * named [appLabel]. [draw] draws the picture at a moment (ms) onto a canvas of the plan's size
-     * (it is scaled to the video's own size); white shows where it draws nothing. [progress] is
+     * named [appLabel]. [draw] draws the picture at a moment (ms) onto a canvas of the plan's stage
+     * size (it is scaled into the video's own size, whole and centred); white shows where it draws nothing. [progress] is
      * told 0..1 as pictures are made (on the worker thread). Runs off the main thread; [stop] (or
      * cancelling the coroutine) stops it, and nothing is saved.
      */
@@ -54,14 +54,14 @@ object PuppetFilm {
         val file = File(dir, "moves-${System.nanoTime()}.mp4")
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val sx = w / plan.width.toFloat()
-        val sy = h / plan.height.toFloat()
+        val fit = plan.fitTo(w, h)
         try {
             val made = VideoWriter.write(file, w, h, plan.fps.toFloat(), plan.count, mime) { i, pixels ->
                 if (stop.stopped || !isActive) return@write false
                 bitmap.eraseColor(android.graphics.Color.WHITE)
                 canvas.save()
-                canvas.scale(sx, sy)
+                canvas.translate(fit.dx, fit.dy)
+                canvas.scale(fit.scale, fit.scale)
                 draw(canvas, plan.timeOf(i))
                 canvas.restore()
                 bitmap.getPixels(pixels, 0, w, 0, 0, w, h)

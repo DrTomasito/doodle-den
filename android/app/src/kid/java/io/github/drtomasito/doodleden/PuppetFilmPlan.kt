@@ -14,13 +14,32 @@ import kotlin.math.ceil
  * A movie to make: [width] × [height] (even), [fps] pictures a second, [count] pictures over
  * [totalMillis] of the move. A [loops] movie spreads its pictures evenly over whole rounds, leaving
  * out the end (it is the start again); one played once shows it at a steady rate to its end, then
- * holds the last picture.
+ * holds the last picture. The move is drawn on a [stageWidth] × [stageHeight] stage, scaled down
+ * into the video ([fitTo]). A movie longer than [FilmPlans.MOST_PICTURES] is [cut] there: never
+ * sped up.
  */
-data class FilmPlan(val width: Int, val height: Int, val fps: Int, val count: Int, val totalMillis: Float, val loops: Boolean, val moveMillis: Float = totalMillis) {
+data class FilmPlan(
+    val width: Int,
+    val height: Int,
+    val fps: Int,
+    val count: Int,
+    val totalMillis: Float,
+    val loops: Boolean,
+    val moveMillis: Float = totalMillis,
+    val stageWidth: Int = width,
+    val stageHeight: Int = height,
+    val cut: Boolean = false,
+) {
     /** The moment (ms into the move) picture [i] shows. */
     fun timeOf(i: Int): Float =
         if (loops) totalMillis * i / count else minOf(i * 1000f / fps, moveMillis)
+
+    /** How the stage goes into a video [videoWidth] × [videoHeight] (the size the encoder took). */
+    fun fitTo(videoWidth: Int, videoHeight: Int): FilmFit = FilmPlans.fit(stageWidth, stageHeight, videoWidth, videoHeight)
 }
+
+/** The stage drawn into the video: scaled by [scale] (the same across and down), then moved [dx], [dy] (video pixels). */
+data class FilmFit(val scale: Float, val dx: Float, val dy: Float)
 
 /** How saving a movie went. */
 enum class FilmResult { SAVED, STOPPED, FAILED, NOT_SUPPORTED }
@@ -60,18 +79,45 @@ object FilmPlans {
      */
     fun forLength(roundMillis: Int, loops: Boolean, width: Int, height: Int, fps: Int = FPS): FilmPlan {
         val (w, h) = size(width, height)
+        val sw = width.coerceAtLeast(1)
+        val sh = height.coerceAtLeast(1)
         val rate = fps.coerceIn(1, 120)
+        val step = 1000f / rate
         val round = roundMillis.coerceAtLeast(1).toFloat()
         return if (loops) {
             val rounds = Math.round(LOOP_MILLIS / round).coerceAtLeast(1)
             val total = round * rounds
-            val count = Math.round(total * rate / 1000f).coerceIn(1, MOST_PICTURES)
-            FilmPlan(w, h, rate, count, total, true)
+            val count = Math.round(total * rate / 1000f).coerceAtLeast(1)
+            if (count <= MOST_PICTURES) {
+                FilmPlan(w, h, rate, count, total, true, stageWidth = sw, stageHeight = sh)
+            } else {
+                // too long: the first minute at the steady rate (the pictures [timeOf] spreads over it)
+                FilmPlan(w, h, rate, MOST_PICTURES, MOST_PICTURES * step, true, stageWidth = sw, stageHeight = sh, cut = true)
+            }
         } else {
             val total = round + HOLD_MILLIS
-            val count = (ceil(total * rate / 1000f - 1e-3f).toInt() + 1).coerceIn(1, MOST_PICTURES)
-            FilmPlan(w, h, rate, count, total, false, round)
+            val count = ceil(total * rate / 1000f - 1e-3f).toInt() + 1
+            if (count <= MOST_PICTURES) {
+                FilmPlan(w, h, rate, count, total, false, round, sw, sh)
+            } else {
+                // too long: a steady rate to the cap, holding the end for as long as fits (cut if the move does not)
+                val shown = (MOST_PICTURES - 1) * step
+                FilmPlan(w, h, rate, MOST_PICTURES, shown, false, minOf(round, shown), sw, sh, cut = round > shown + 1e-3f)
+            }
         }
+    }
+
+    /**
+     * How a [stageWidth] × [stageHeight] stage goes into a [videoWidth] × [videoHeight] video:
+     * all of it, the same shape, as big as fits, in the middle.
+     */
+    fun fit(stageWidth: Int, stageHeight: Int, videoWidth: Int, videoHeight: Int): FilmFit {
+        val sw = stageWidth.coerceAtLeast(1).toFloat()
+        val sh = stageHeight.coerceAtLeast(1).toFloat()
+        val vw = videoWidth.coerceAtLeast(1).toFloat()
+        val vh = videoHeight.coerceAtLeast(1).toFloat()
+        val k = minOf(vw / sw, vh / sh)
+        return FilmFit(k, (vw - sw * k) / 2f, (vh - sh * k) / 2f)
     }
 
     /** A saved movie's file name: "[title] 2026-12-24 09.30.05.mp4" (the move's name and when). */

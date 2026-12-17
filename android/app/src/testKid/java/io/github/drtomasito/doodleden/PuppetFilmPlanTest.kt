@@ -69,6 +69,59 @@ class PuppetFilmPlanTest {
     }
 
     @Test
+    fun theStageIsScaledToTheVideoWholeAndCentred() {
+        // the plan keeps the stage's own size; the video is made smaller
+        val plan = FilmPlans.forMove(move(SmoothEnd.LOOP, 400), 2400, 1600)
+        assertEquals(2400, plan.stageWidth)
+        assertEquals(1600, plan.stageHeight)
+        for ((stage, video) in listOf((2400 to 1600) to (1280 to 852), (1600 to 2400) to (852 to 1280), (300 to 200) to (300 to 200), (2400 to 1600) to (1280 to 864))) {
+            val (sw, sh) = stage
+            val (vw, vh) = video
+            val f = FilmPlans.fit(sw, sh, vw, vh)
+            // the whole stage shows, the same shape, as big as it fits, in the middle
+            assertTrue("$stage in $video: fits (${f.scale})", sw * f.scale <= vw + 1e-3f && sh * f.scale <= vh + 1e-3f)
+            assertTrue("$stage in $video: fills a side", sw * f.scale >= vw - 2f || sh * f.scale >= vh - 2f)
+            assertEquals("$stage in $video: centred across", vw - sw * f.scale, 2 * f.dx, 1e-3f)
+            assertEquals("$stage in $video: centred down", vh - sh * f.scale, 2 * f.dy, 1e-3f)
+        }
+        assertEquals(1280f / 2400f, FilmPlans.fit(2400, 1600, 1280, 852).scale, 1e-3f)
+        assertEquals(852f / 1600f, FilmPlans.fit(1600, 2400, 852, 1280).scale, 1e-3f)
+        assertEquals(1f, FilmPlans.fit(300, 200, 300, 200).scale, 0f)
+        assertEquals(0f, FilmPlans.fit(300, 200, 300, 200).dx, 0f)
+        // the plan's own fit: a 2400-wide stage's middle lands in the 1280-wide video's middle
+        val f = plan.fitTo(plan.width, plan.height)
+        assertEquals(plan.width / 2f, f.dx + 1200f * f.scale, 1f)
+        assertEquals(plan.height / 2f, f.dy + 800f * f.scale, 1f)
+        // a bad size never divides by nothing
+        val zero = FilmPlans.fit(0, 0, 0, 0)
+        assertTrue(zero.scale.isFinite() && zero.dx.isFinite() && zero.dy.isFinite())
+    }
+
+    @Test
+    fun aVeryLongMovieIsCutNeverSpedUp() {
+        // a loop of 90 s a round: a minute of it at the steady rate, and the plan says it was cut
+        val loop = FilmPlans.forLength(90_000, true, 800, 600)
+        assertEquals(FilmPlans.MOST_PICTURES, loop.count)
+        assertEquals(1000f / 30f, loop.timeOf(1) - loop.timeOf(0), 1e-3f)
+        assertEquals(1000f / 30f * (loop.count - 1), loop.timeOf(loop.count - 1), 0.5f)
+        assertTrue(loop.cut)
+        // once: the same, and no hold (it does not fit)
+        val once = FilmPlans.forLength(90_000, false, 800, 600)
+        assertEquals(FilmPlans.MOST_PICTURES, once.count)
+        assertEquals(1000f / 30f, once.timeOf(1), 1e-3f)
+        assertTrue(once.timeOf(once.count - 1) < 90_000f)
+        assertTrue(once.cut)
+        // a move that fits but whose hold does not: the move whole, the hold as long as fits
+        val nearly = FilmPlans.forLength(59_800, false, 800, 600)
+        assertEquals(FilmPlans.MOST_PICTURES, nearly.count)
+        assertEquals(59_800f, nearly.timeOf(nearly.count - 1), 0f)
+        assertTrue(!nearly.cut)
+        // short ones are not cut
+        assertTrue(!FilmPlans.forLength(1200, true, 800, 600).cut)
+        assertTrue(!FilmPlans.forLength(1620, false, 800, 600).cut)
+    }
+
+    @Test
     fun theMovieIsNamedAfterTheMoveAndTheChildIsTold() {
         val utc = TimeZone.getTimeZone("UTC")
         assertEquals("Karate kick 2026-12-24 09.30.05.mp4", FilmPlans.fileName(1798104605000L, "Karate kick", utc))

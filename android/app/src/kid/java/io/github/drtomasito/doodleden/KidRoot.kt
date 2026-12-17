@@ -28,6 +28,7 @@ fun KidRoot(vm: CanvasViewModel) {
     val engine = remember(vm) { KidEngine(vm, context.applicationContext) }
     // the kid settings of the pen and the fingers, once
     LaunchedEffect(engine) { engine.applyKidDefaults() }
+    KeepLandscape(engine.settings.landscapeOnly) // P5: Landscape only (SettingsScreens.kt)
     Box(Modifier.fillMaxSize()) {
         // M2: ColoringGate makes a new coloring picture's layers before the drawing shows
         // polish: FlipGate does the same for a new flip book's frames (so Undo starts greyed)
@@ -40,7 +41,7 @@ fun KidRoot(vm: CanvasViewModel) {
         }
         ScanFlow(engine.scan) // M4: the scanner, the camera app and the scan's preview, over the home screen
         ComicChooserFlow(engine.comic, engine.opening) // M11: a new comic's layout chooser, over the home screen
-        CharacterPicker(engine.character) // M12: New character's skeleton tiles, over the home screen
+        CharacterPicker(engine.character, engine.settings::newCanvas) // M12: New character's skeleton tiles, over the home screen; P5: the canvas's shape
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }

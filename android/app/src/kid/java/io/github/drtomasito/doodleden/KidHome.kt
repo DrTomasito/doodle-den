@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState // P5
+import androidx.compose.foundation.verticalScroll // P5
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -71,32 +73,39 @@ internal fun KidHome(engine: KidEngine) {
     var grownUps by remember { mutableStateOf(false) }
     var credits by remember { mutableStateOf(false) } // polish 2: the credits screen (KidCredits.kt)
     var tidying by remember { mutableStateOf(false) } // P3: Tidy up blank drawings (TidyBlank.kt)
+    var asking by remember { mutableStateOf(false) } // P5: the passcode pad before the grown-ups' panel
+    val settings = engine.settings // P5
     LaunchedEffect(Unit) { engine.refreshGallery() }
     val actions = listOf(
-        HomeAction("New drawing", KidGlyph.DRAWING, Kid.Accent) {
-            // a canvas the size of the screen, lying down
-            val w = maxOf(root.width, root.height).coerceAtLeast(1)
-            val h = minOf(root.width, root.height).coerceAtLeast(1)
+        HomeAction(SettingsRules.NEW_DRAWING, KidGlyph.DRAWING, Kid.Accent) {
+            // a canvas the size of the screen, lying down or standing up as the tablet is held (P5)
+            val (w, h) = settings.newCanvas(root.width, root.height)
             engine.newDrawing(w, h)
         },
         // M2: a coloring picture (Outline, Color and Background layers), the same size
         HomeAction("New coloring picture", KidGlyph.CRAYON, ColoringGreen) {
-            engine.coloring.newColoringPicture(maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1))
+            val (w, h) = settings.newCanvas(root.width, root.height) // P5
+            engine.coloring.newColoringPicture(w, h)
         },
         // flip book: a new drawing the same size, with Animation Assist on
         HomeAction("New flip book", KidGlyph.FLIP_BOOK, FlipFill) {
-            engine.flip.startNew { engine.newDrawing(maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1)) }
+            val (w, h) = settings.newCanvas(root.width, root.height) // P5
+            engine.flip.startNew { engine.newDrawing(w, h) }
         },
         // M4: scan a paper drawing into a coloring picture (KidScan.kt, ScanScreens.kt)
         HomeAction("Scan a drawing", KidGlyph.SCAN, ScanFill) { engine.scan.start(root.width, root.height) },
         HomeAction("New comic", KidGlyph.COMIC, ComicFill) { engine.comic.choose() }, // M11: comic pages (ComicScreens.kt)
         HomeAction("New character", KidGlyph.CHARACTER, CharacterFill) { engine.character.askSkeleton() }, // M12: a character drawn in parts (CharacterScreens.kt)
-    )
+    ).filter { SettingsRules.homeShows(it.label, settings.toddler) } // P5: Toddler Setting keeps only New drawing
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper)) {
         engine.windowSize(constraints.maxWidth, constraints.maxHeight)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 32.dp, vertical = 24.dp)) {
             // polish: the title on its own line, the big buttons below it in as many rows as fit (HomeActions.kt)
-            HomeTitle(engine.appLabel) { grownUps = true }
+            // P5: the gear in the top corner, by the name; both ask for the passcode first
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { HomeTitle(engine.appLabel) { asking = true } }
+                GearButton(onClick = { asking = true })
+            }
             Spacer(Modifier.height(16.dp))
             HomeActions(actions)
             Spacer(Modifier.height(24.dp))
@@ -114,7 +123,7 @@ internal fun KidHome(engine: KidEngine) {
                 ) {
                     items(drawings, key = { it.dir.path }) { a ->
                         Box { // flip book: a badge on a flip book's card
-                            DrawingCard(a, engine.galleryVersion, open = { engine.open(a) }, more = { menuFor = a })
+                            DrawingCard(a, engine.galleryVersion, open = { engine.open(a) }, more = if (SettingsRules.cardMenu(settings.toddler)) ({ menuFor = a }) else null) // P5: no menu with Toddler Setting
                             if (engine.flip.isFlipBookFolder(a.dir.name)) FlipBookBadge(Modifier.align(Alignment.BottomStart))
                             if (engine.comic.isComicFolder(a.dir.name)) ComicBadge(Modifier.align(Alignment.BottomStart)) // M11
                             if (engine.character.isCharacterFolder(a.dir.name)) CharacterBadge(Modifier.align(Alignment.BottomStart)) // M12
@@ -147,7 +156,8 @@ internal fun KidHome(engine: KidEngine) {
         )
     }
     // P3: Tidy up blank drawings, and the door to the full editor (KidDoor.kt)
-    if (grownUps) GrownUpsPanel(onCredits = { grownUps = false; credits = true }, onTidy = { grownUps = false; tidying = true }, onFullEditor = { grownUps = false; KidDoor.full = true }) { grownUps = false }
+    if (asking) PasscodeSheet(onRight = { asking = false; grownUps = true }, onCancel = { asking = false }) // P5
+    if (grownUps) GrownUpsPanel(settings, onCredits = { grownUps = false; credits = true }, onTidy = { grownUps = false; tidying = true }, onFullEditor = { grownUps = false; KidDoor.full = true }) { grownUps = false }
     if (tidying) TidyBlankFlow(engine) { tidying = false; grownUps = true } // P3
     // polish 2: Back goes back to the grown-ups' panel
     if (credits) KidCredits(engine.appLabel) { credits = false; grownUps = true }
@@ -180,7 +190,7 @@ private const val GROWN_UPS_HOLD_MS = 2000L
 
 /** One drawing: its picture (tap to open, hold for more) and a ⋯ button for more. */
 @Composable
-private fun DrawingCard(a: Artwork, version: Int, open: () -> Unit, more: () -> Unit) {
+private fun DrawingCard(a: Artwork, version: Int, open: () -> Unit, more: (() -> Unit)?) { // P5: no [more] with Toddler Setting
     val picture by produceState<ImageBitmap?>(null, a.dir.path, a.modified, version) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -200,11 +210,11 @@ private fun DrawingCard(a: Artwork, version: Int, open: () -> Unit, more: () -> 
     Box(
         Modifier.fillMaxWidth().aspectRatio(1.5f).clip(RoundedCornerShape(24.dp)).background(Color.White)
             .border(2.dp, Kid.Line, RoundedCornerShape(24.dp))
-            .pointerInput(Unit) { detectTapGestures(onTap = { tap() }, onLongPress = { hold() }) },
+            .pointerInput(Unit) { detectTapGestures(onTap = { tap() }, onLongPress = { hold?.invoke() }) },
         contentAlignment = Alignment.Center,
     ) {
         picture?.let { Image(it, contentDescription = "Drawing", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) }
-        Box(
+        if (more != null) Box( // P5
             Modifier.align(Alignment.TopEnd).padding(8.dp).size(56.dp).clip(CircleShape).background(Kid.Bar)
                 .border(1.5.dp, Kid.Line, CircleShape).clickable(onClickLabel = "More", role = Role.Button, onClick = more),
             contentAlignment = Alignment.Center,
@@ -240,19 +250,27 @@ internal fun DrawingMenu(onCopy: () -> Unit, onDelete: () -> Unit, onClose: () -
 
 /** For grown-ups: the pen test, which build this is, and the credits. */
 @Composable
-private fun GrownUpsPanel(onCredits: () -> Unit, onTidy: () -> Unit, onFullEditor: () -> Unit, onClose: () -> Unit) {
+private fun GrownUpsPanel(settings: KidSettings, onCredits: () -> Unit, onTidy: () -> Unit, onFullEditor: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     }
-    KidSheet(onDismiss = onClose, maxWidth = 720.dp) { // P3: wider, for the row of two more buttons
+    KidSheet(onDismiss = onClose, maxWidth = 960.dp) { // P3: wider, for the row of two more buttons; P5: wider still, settings two to a row
         Text("For grown-ups", color = Kid.Ink, fontSize = 26.sp, fontWeight = FontWeight.Bold)
         Text("Version $version", color = Kid.Ink.copy(alpha = 0.7f), fontSize = 15.sp, textAlign = TextAlign.Center)
-        PenTestPanel()
-        // P3: tidying and the full editor, a row (so the panel is only a row taller)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            KidWideButton("Tidy up blank drawings", null, Kid.Button, Kid.Ink, onClick = onTidy)
-            KidWideButton("Open the full editor", null, Kid.Button, Kid.Ink, onClick = onFullEditor)
+        // P5: the settings first, then what was here; this part scrolls, Credits and Done stay below it
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            GrownUpsSettings(settings.values, settings::setToddler, settings::setFingerDraws, settings::setLandscapeOnly, settings::setShown) // P5 (SettingsScreens.kt)
+            PenTestPanel()
+            // P3: tidying and the full editor, a row (so the panel is only a row taller)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                KidWideButton("Tidy up blank drawings", null, Kid.Button, Kid.Ink, onClick = onTidy)
+                KidWideButton("Open the full editor", null, Kid.Button, Kid.Ink, onClick = onFullEditor)
+            }
         }
         // polish 2: Credits and licences beside Done (a row, so the panel is no taller)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

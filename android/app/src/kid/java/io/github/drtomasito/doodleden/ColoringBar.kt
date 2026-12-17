@@ -3,6 +3,7 @@ package io.github.drtomasito.doodleden
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +24,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -84,6 +97,7 @@ internal fun ColoringGate(coloring: KidColoring, content: @Composable () -> Unit
         coloring.blocked?.let { why ->
             BlockedQuestion(why, coloring.blockedLayer, onFix = { coloring.answerBlocked(true) }, onNo = { coloring.answerBlocked(false) })
         }
+        ColoringLayerSheets(coloring) // M16: a layer's small menu, and "Remove this layer?"
     }
     LaunchedEffect(coloring) {
         // after the drawing screen's own start (its default brush), a frame on
@@ -103,14 +117,16 @@ internal fun ColoringGate(coloring: KidColoring, content: @Composable () -> Unit
 @Composable
 internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier, horizontal: Boolean = false) {
     val picture = coloring.picture ?: return
-    ColoringPanel(
-        current = picture.current,
-        hidden = ColoringLayer.entries.filter { picture.layer(it)?.visible == false }.toSet(), // M8: ?. (no Sketch yet)
+    // M16: a button for each layer as they lie now (his added ones too), dragged to move, and New layer
+    ColoringLayersPanel(
+        slots = picture.slots,
+        currentId = picture.currentId,
+        role = picture.current,
         filling = coloring.filling,
         stayInside = coloring.stayInsideSwitch,
         paint = rgbColor(coloring.paintColor),
-        onPick = coloring::pick,
-        onEye = coloring::toggleEye,
+        onPick = coloring::pickLayer,
+        onEye = coloring::toggleEyeOf,
         onFill = coloring::fill,
         onStayInside = coloring::toggleStayInside,
         onMagic = coloring::magic, // M7
@@ -118,7 +134,10 @@ internal fun ColoringBar(coloring: KidColoring, modifier: Modifier = Modifier, h
         onSnip = coloring::toggleSnip, // M14
         modifier = modifier,
         horizontal = horizontal,
-        layers = picture.layers, // M8
+        onMove = coloring::moveLayer,
+        onMenu = coloring::openLayerMenu,
+        onAdd = coloring::addLayer,
+        canAdd = picture.canAdd,
     )
 }
 
@@ -139,11 +158,9 @@ internal fun ColoringStrip(coloring: KidColoring) {
 
 /**
  * The layer buttons (M8: four, with the Sketch), top to bottom as the layers lie, each with its
- * eye; then Fill (on Color and Background) and the Stay inside switch (on Color). A column (beside
- * the canvas, the tablet lying down), its buttons shorter where the height is short (down to 56dp,
- * then it scrolls); or if [horizontal] a strip left to right (along the bottom, the tablet
- * upright), with the tools on a second row where the width is short (scrolling only if a screen
- * is narrower still). [layers]: the buttons there are (a picture without its Sketch yet has three).
+ * eye; then Fill (on Color and Background) and the Stay inside switch (on Color). [layers]: the
+ * buttons there are (a picture without its Sketch yet has three). M16: the picture's own layers
+ * only, in their first order, as [ColoringLayersPanel] shows them (no New layer, no dragging).
  */
 @Composable
 internal fun ColoringPanel(
@@ -163,24 +180,128 @@ internal fun ColoringPanel(
     snipping: Boolean = false, // M14: Snip chosen
     onSnip: (() -> Unit)? = null, // M14: Snip, on the Outline (none: not shown)
 ) {
-    val fill = ColoringRules.fillOffered(current)
-    val stay = ColoringRules.stayInsideOffered(current)
-    val magic = onMagic != null && ColoringRules.magicOffered(current) // M7
-    val snip = onSnip != null && ColoringRules.snipOffered(current) // M14
-    // a layer's button and its eye, side by side
-    val layerButtons: @Composable (ColoringLayer, Dp, Dp) -> Unit = { which, width, height ->
-        Row(horizontalArrangement = Arrangement.spacedBy(if (horizontal) STRIP_INNER_GAP else ColoringBarSizes.GAP.dp), verticalAlignment = Alignment.CenterVertically) {
-            ColoringButton(which.label, selected = current == which, faded = which in hidden, width = width, height = height, onClick = { onPick(which) }) { ink ->
-                drawLayerIcon(which, ink, paint, chosen = current == which)
+    // (each layer known by a made-up id: its place in the enum, from 1)
+    val slots = layers.map { ColoringSlot(it.ordinal.toULong() + 1uL, it, it.label, shown = it !in hidden) }
+    fun kind(id: ULong) = slots.firstOrNull { it.id == id }?.kind
+    ColoringLayersPanel(
+        slots = slots,
+        currentId = slots.firstOrNull { it.kind == current }?.id,
+        role = current,
+        filling = filling,
+        stayInside = stayInside,
+        paint = paint,
+        onPick = { id -> kind(id)?.let(onPick) },
+        onEye = { id -> kind(id)?.let(onEye) },
+        onFill = onFill,
+        onStayInside = onStayInside,
+        modifier = modifier,
+        horizontal = horizontal,
+        onMagic = onMagic,
+        snipping = snipping,
+        onSnip = onSnip,
+    )
+}
+
+/** M16: a layer button being dragged: its layer, where it started in the bar, and how far it has gone. */
+private class LayerDrag(val id: ULong, val from: Int) {
+    /** Pixels along the bar (down the column, along the strip). */
+    var moved by mutableFloatStateOf(0f)
+
+    /** Pixels gone in all (back and forth): held still, it is the small menu instead. */
+    var travel = 0f
+}
+
+/**
+ * The layer buttons ([slots], top to bottom as the layers lie; [currentId] chosen), each with its
+ * eye; M16: then New layer ([onAdd]; greyed unless [canAdd]); then Fill (on Color and Background,
+ * and a layer he added) and the Stay inside switch, as [role] (what the chosen layer is) has them.
+ * A column (beside the canvas, the tablet lying down), its buttons shorter where the height is
+ * short (down to 56dp, then it scrolls); or if [horizontal] a strip left to right (along the
+ * bottom, the tablet upright), with the tools on a second row where the width is short.
+ *
+ * M16: a layer's button held a moment and dragged along the bar moves its layer ([onMove], to its
+ * new place, top first), the others standing aside as it goes; held and let go without moving, it
+ * opens its small menu ([onMenu]). A tap (one that drifts a little too) only chooses it.
+ */
+@Composable
+internal fun ColoringLayersPanel(
+    slots: List<ColoringSlot>,
+    currentId: ULong?,
+    role: ColoringLayer?,
+    filling: Boolean,
+    stayInside: Boolean,
+    paint: Color,
+    onPick: (ULong) -> Unit,
+    onEye: (ULong) -> Unit,
+    onFill: () -> Unit,
+    onStayInside: () -> Unit,
+    modifier: Modifier = Modifier,
+    horizontal: Boolean = false,
+    onMagic: (() -> Unit)? = null, // M7: Magic!, on a colour layer (none: not shown)
+    snipping: Boolean = false, // M14: Snip chosen
+    onSnip: (() -> Unit)? = null, // M14: Snip, on the Outline (none: not shown)
+    onMove: ((ULong, Int) -> Unit)? = null, // M16: none: the buttons don't move
+    onMenu: ((ULong) -> Unit)? = null, // M16: none: no menu
+    onAdd: (() -> Unit)? = null, // M16: New layer (none: not shown)
+    canAdd: Boolean = true, // M16
+) {
+    val fill = ColoringRules.fillOffered(role)
+    val stay = ColoringRules.stayInsideOffered(role)
+    val magic = onMagic != null && ColoringRules.magicOffered(role) // M7
+    val snip = onSnip != null && ColoringRules.snipOffered(role) // M14
+    // M16: the drag going on, and where its button would land now
+    var drag by remember { mutableStateOf<LayerDrag?>(null) }
+    val density = LocalDensity.current
+    val pitchDp = if (horizontal) ColoringBarSizes.STRIP_LAYER + ColoringBarSizes.STRIP_INNER_GAP + ColoringBarSizes.STRIP_EYE + ColoringBarSizes.GAP else 0f
+    val draggable = onMove != null || onMenu != null
+    // a layer's button and its eye, side by side ([pitch]: the bar's step from one to the next, in pixels)
+    val layerRows: @Composable (Dp, Dp, Float) -> Unit = { width, height, pitch ->
+        val now = drag?.takeIf { it.from in slots.indices && slots[it.from].id == it.id }
+        val target = now?.let { ColoringRules.dropIndex(it.from, it.moved, pitch, slots.size) }
+        val shown = if (now != null && target != null) ColoringRules.moved(slots, now.from, target) else slots
+        for (slot in shown) {
+            key(slot.id) {
+                val dragging = now?.id == slot.id
+                val shift = if (dragging && now != null && target != null) now.moved - (target - now.from) * pitch else 0f
+                val gestures = if (!draggable) Modifier else Modifier.layerDrag(
+                    slot = slot,
+                    horizontal = horizontal,
+                    slots = slots,
+                    start = { drag = it },
+                    end = { d ->
+                        drag = null
+                        if (d != null) {
+                            val to = ColoringRules.dropIndex(d.from, d.moved, pitch, slots.size)
+                            if (d.travel < with(density) { MENU_STILL.toPx() }) onMenu?.invoke(d.id)
+                            else if (to != d.from) onMove?.invoke(d.id, to)
+                        }
+                    },
+                    current = { drag },
+                )
+                Row(
+                    Modifier.zIndex(if (dragging) 1f else 0f).graphicsLayer {
+                        if (horizontal) translationX = shift else translationY = shift
+                        // (not scaled: the drag's own moves are read through this layer)
+                        if (dragging) alpha = 0.85f
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(if (horizontal) STRIP_INNER_GAP else ColoringBarSizes.GAP.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val chosen = currentId == slot.id
+                    ColoringButton(slot.label, selected = chosen, faded = !slot.shown, width = width, height = height, onClick = { onPick(slot.id) }, gestures = gestures) { ink ->
+                        if (slot.kind != null) drawLayerIcon(slot.kind, ink, paint, chosen = chosen) else drawAddedLayer(ink, paint) // M16
+                    }
+                    EyeButton(slot.label, shown = slot.shown, height = height) { onEye(slot.id) }
+                }
             }
-            EyeButton(which, shown = which !in hidden, height = height) { onEye(which) }
         }
     }
     if (horizontal) {
         // polish: the strip, for a tablet held upright
         BoxWithConstraints(modifier) {
             val toolWidths = listOfNotNull(STRIP_FILL.value.takeIf { fill }, STRIP_STAY_INSIDE.value.takeIf { stay }, STRIP_MAGIC.value.takeIf { magic }, STRIP_SNIP.value.takeIf { snip }) // M14: snip
-            val oneRow = ColoringBarSizes.stripOneRow(maxWidth.value, layers.size, toolWidths) // M8
+            // M16: New layer, beside the layers, counted with them
+            val oneRow = ColoringBarSizes.stripOneRow(maxWidth.value - (if (onAdd != null) STRIP_ADD.value + ColoringBarSizes.GAP else 0f), slots.size, toolWidths) // M8
             val tools: @Composable (Boolean) -> Unit = { divider ->
                 if (divider && (fill || stay || magic || snip)) Box(Modifier.width(2.dp).height(56.dp).background(Kid.Line))
                 if (fill) ColoringButton("Fill", selected = filling, width = STRIP_FILL, onClick = onFill) { ink -> drawBucket(ink, paint) }
@@ -201,7 +322,8 @@ internal fun ColoringPanel(
                         horizontalArrangement = Arrangement.spacedBy(ColoringBarSizes.GAP.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        for (which in layers) layerButtons(which, STRIP_LAYER_WIDTH, 72.dp)
+                        layerRows(STRIP_LAYER_WIDTH, 72.dp, with(density) { pitchDp.dp.toPx() })
+                        if (onAdd != null) AddLayerButton(canAdd, STRIP_ADD, 72.dp, onAdd) // M16
                         if (oneRow) tools(true)
                     }
                     // M8: four layers leave the tools too little room on a narrow screen: a row of their own
@@ -214,15 +336,17 @@ internal fun ColoringPanel(
         return
     }
     BoxWithConstraints(modifier) {
-        // M8: the buttons as tall as fit the height (the layers', and room for the tools')
-        val rowHeight = ColoringBarSizes.buttonHeight(maxHeight.value, layers.size + COLUMN_TOOL_ROWS + (if (magic) 1 else 0)).dp
+        // M8: the buttons as tall as fit the height (the layers', and room for the tools'); M16: and New layer's
+        val rows = slots.size + (if (onAdd != null) 1 else 0) + COLUMN_TOOL_ROWS + (if (magic) 1 else 0)
+        val rowHeight = ColoringBarSizes.buttonHeight(maxHeight.value, rows).dp
         KidPanel {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(ColoringBarSizes.GAP.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                for (which in layers) layerButtons(which, 132.dp, rowHeight)
+                layerRows(132.dp, rowHeight, with(density) { (rowHeight + ColoringBarSizes.GAP.dp).toPx() })
+                if (onAdd != null) AddLayerButton(canAdd, 194.dp, rowHeight, onAdd) // M16
                 if (fill || stay || magic || snip) { // M14: snip
                     Box(Modifier.width(194.dp).height(2.dp).background(Kid.Line))
                 }
@@ -243,6 +367,57 @@ internal fun ColoringPanel(
         }
     }
 }
+
+/**
+ * M16: a layer's button held a moment, then dragged along the bar ([horizontal] or down it):
+ * [start] as it is picked up, [end] as it is let go (null:
+ * the drag was called off). A tap, or a short press that drifts, is left to the button's click.
+ */
+private fun Modifier.layerDrag(
+    slot: ColoringSlot,
+    horizontal: Boolean,
+    slots: List<ColoringSlot>,
+    start: (LayerDrag) -> Unit,
+    end: (LayerDrag?) -> Unit,
+    current: () -> LayerDrag?,
+): Modifier = composed {
+    val list by rememberUpdatedState(slots)
+    val onStart by rememberUpdatedState(start)
+    val onEnd by rememberUpdatedState(end)
+    val now by rememberUpdatedState(current)
+    pointerInput(slot.id, horizontal) {
+        detectDragGesturesAfterLongPress(
+            onDragStart = { onStart(LayerDrag(slot.id, list.indexOfFirst { it.id == slot.id })) },
+            onDragEnd = { onEnd(now()?.takeIf { it.id == slot.id }) },
+            onDragCancel = { onEnd(null) },
+            onDrag = { change, amount ->
+                change.consume()
+                now()?.takeIf { it.id == slot.id }?.let {
+                    it.moved += if (horizontal) amount.x else amount.y
+                    it.travel += amount.getDistance()
+                }
+            },
+        )
+    }
+}
+
+/** M16: New layer: a "+" (greyed, saying the bar is full, once there are [ColoringRules.MOST_LAYERS]). */
+@Composable
+private fun AddLayerButton(canAdd: Boolean, width: Dp, height: Dp, onClick: () -> Unit) {
+    ColoringButton(if (canAdd) ADD_LABEL else ADD_FULL_LABEL, selected = false, width = width, height = height, faded = !canAdd, greyed = !canAdd, onClick = onClick) { ink ->
+        drawPlus(ink)
+    }
+}
+
+/** M16: the New layer button's words, and while the bar is full. */
+internal const val ADD_LABEL = "New layer"
+internal const val ADD_FULL_LABEL = "Full (8)"
+
+/** M16: how little a held button may move and still open its menu when let go. */
+private val MENU_STILL = 16.dp
+
+/** M16: New layer's width on the strip. */
+private val STRIP_ADD = 104.dp
 
 /** A layer button's width on the strip (with its eye beside it). */
 private val STRIP_LAYER_WIDTH = ColoringBarSizes.STRIP_LAYER.dp
@@ -267,15 +442,18 @@ internal fun ColoringButton(
     width: Dp,
     height: Dp = 72.dp,
     faded: Boolean = false,
+    greyed: Boolean = false, // M16: shown as not usable now (still tapped, to say why)
+    gestures: Modifier = Modifier, // M16: a layer's button held and dragged (after its click, so a hold isn't a tap too)
     onClick: () -> Unit,
     icon: DrawScope.(Color) -> Unit,
 ) {
     val fill = if (selected) Kid.Accent else Kid.Button
-    val ink = if (selected) Color.White else Kid.Ink
+    val ink = if (selected) Color.White else if (greyed) Kid.Ink.copy(alpha = 0.45f) else Kid.Ink
     val isOn = selected
     Column(
         Modifier.width(width).height(height).clip(RoundedCornerShape(20.dp)).background(fill)
             .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .then(gestures)
             .semantics { this.selected = isOn }
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -288,10 +466,10 @@ internal fun ColoringButton(
     }
 }
 
-/** A layer's eye: open while it shows, shut while it is hidden. */
+/** A layer's eye ([label]: its layer's name): open while it shows, shut while it is hidden. */
 @Composable
-private fun EyeButton(which: ColoringLayer, shown: Boolean, height: Dp = 72.dp, onClick: () -> Unit) {
-    val words = if (shown) "Hide ${which.label}" else "Show ${which.label}"
+private fun EyeButton(label: String, shown: Boolean, height: Dp = 72.dp, onClick: () -> Unit) {
+    val words = if (shown) "Hide $label" else "Show $label"
     Box(
         Modifier.size(width = 56.dp, height = height).clip(RoundedCornerShape(18.dp)).background(Kid.Button)
             .clickable(role = Role.Button, onClickLabel = words, onClick = onClick)
@@ -367,6 +545,26 @@ private fun DrawScope.drawLayerIcon(which: ColoringLayer, ink: Color, paint: Col
             drawRect(ink, at, box, style = line(w * 0.06f))
         }
     }
+}
+
+/** M16: a layer he added: a sheet of paper with a splash of the paint on it. */
+private fun DrawScope.drawAddedLayer(ink: Color, paint: Color) {
+    val w = size.width
+    val h = size.height
+    val at = Offset(w * 0.16f, h * 0.10f)
+    val box = Size(w * 0.68f, h * 0.80f)
+    drawRect(Color.White, at, box)
+    drawCircle(paint, w * 0.20f, Offset(w * 0.50f, h * 0.52f))
+    drawRect(ink, at, box, style = line(w * 0.07f))
+}
+
+/** M16: New layer's "+". */
+private fun DrawScope.drawPlus(ink: Color) {
+    val w = size.width
+    val h = size.height
+    val thick = w * 0.13f
+    drawLine(ink, Offset(w * 0.5f, h * 0.14f), Offset(w * 0.5f, h * 0.86f), strokeWidth = thick, cap = StrokeCap.Round)
+    drawLine(ink, Offset(w * 0.14f, h * 0.5f), Offset(w * 0.86f, h * 0.5f), strokeWidth = thick, cap = StrokeCap.Round)
 }
 
 /** Fill: a tipped bucket with paint pouring from it. */

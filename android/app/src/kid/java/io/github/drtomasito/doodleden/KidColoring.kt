@@ -183,7 +183,7 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     fun opened() {
         val p = picture ?: return
         ensureGapClosing()
-        p.current?.let(::useTool)
+        p.currentId?.let { useTool(p, it) } // M16: by id (a layer he added too)
     }
 
     /** The drawing is being left: Stay inside off, and its switch on an ordinary drawing with it (the next one starts free). */
@@ -192,39 +192,145 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         drawingStayInside = false
     }
 
-    /** What each layer paints with, kept while the app runs (not saved). */
-    private val tools = HashMap<ColoringLayer, LayerTool>()
+    /**
+     * What each layer paints with, kept while the app runs (not saved): by kind for the picture's
+     * own layers (so each coloring picture starts as the last one was left), M16: by id for one he added.
+     */
+    private val tools = HashMap<Any, LayerTool>()
 
-    private fun toolOf(which: ColoringLayer) = tools[which] ?: ColoringRules.defaultTool(which)
+    /** M16: the key [id]'s tool is kept under in [p]: its kind, or its id if he added it. */
+    private fun toolKey(p: ColoringPicture, id: ULong): Any = p.kindOf(id) ?: id
 
-    /** [which]'s brush and colour, as he left them, chosen. */
-    private fun useTool(which: ColoringLayer) {
-        val t = toolOf(which)
+    private fun toolOf(p: ColoringPicture, id: ULong): LayerTool =
+        tools[toolKey(p, id)] ?: ColoringRules.defaultTool(p.roleOf(id) ?: ColoringLayer.COLOR)
+
+    /** [id]'s brush and colour, as he left them, chosen. */
+    private fun useTool(p: ColoringPicture, id: ULong) {
+        val t = toolOf(p, id)
         KidBrushes.ALL.firstOrNull { it.id == t.brushId }?.let(engine::chooseBrush)
         // M8: the Sketch always in its blue (not one of the recent colours)
-        val fixed = ColoringRules.fixedColor(which)
+        val fixed = ColoringRules.fixedColor(p.roleOf(id))
         if (fixed != null) engine.paintIn(fixed) else engine.chooseColor(t.color)
     }
 
-    /** The brush and colour in use kept as [which]'s (the brush only if a brush button is chosen). */
-    private fun rememberTool(which: ColoringLayer) {
-        tools[which] = LayerTool(engine.currentBrushId ?: toolOf(which).brushId, engine.color)
+    /** The brush and colour in use kept as [id]'s (the brush only if a brush button is chosen). */
+    private fun rememberTool(p: ColoringPicture, id: ULong) {
+        tools[toolKey(p, id)] = LayerTool(engine.currentBrushId ?: toolOf(p, id).brushId, engine.color)
     }
 
     /** A layer button: that layer chosen, the Outline locked or unlocked, the layer's own brush and colour taken up. */
     fun pick(which: ColoringLayer) {
+        val id = picture?.layer(which)?.id ?: return // M8: a Sketch not made yet
+        pickLayer(id)
+    }
+
+    /** M16: [id]'s button (one of the picture's own layers, or one he added, a colour layer), as [pick]. */
+    fun pickLayer(id: ULong) {
         val p = picture ?: return
-        val target = p.layer(which) ?: return // M8: a Sketch not made yet
-        val from = p.current
-        val plan = ColoringRules.plan(which)
-        if (from != which) {
-            from?.let(::rememberTool)
+        val role = p.roleOf(id) ?: return
+        val from = p.currentId
+        val plan = ColoringRules.plan(role)
+        if (from != id) {
+            from?.let { rememberTool(p, it) }
             leaveFill()
         }
         if (plan.lockOutline) setOutlineLocked(p, true)
-        if (from != which) vm.selectLayer(target.id)
+        if (from != id) vm.selectLayer(id)
         if (!plan.lockOutline) setOutlineLocked(p, false)
-        if (from != which) useTool(which)
+        if (from != id) useTool(p, id)
+    }
+
+    // ---- M16: New layer, a layer moved, a layer he added removed ----
+
+    /** New layer said how to move one already (once each run). */
+    private var addTold = false
+
+    /**
+     * New layer: an empty layer directly above the chosen one, named "Layer 1" (or the next number
+     * free), chosen, painting on with the brush and colour in use. A colour layer: Fill, Stay inside
+     * and Magic! work on it, stopping at the Outline's lines. With [ColoringRules.MOST_LAYERS]
+     * already, nothing is added and he is told why. One tap of Undo takes it away.
+     */
+    fun addLayer() {
+        val p = picture ?: return
+        if (!p.canAdd) {
+            vm.message = ColoringRules.ADD_FULL
+            return
+        }
+        val from = p.currentId
+        from?.let { rememberTool(p, it) }
+        val tool = from?.let { toolOf(p, it) }
+        leaveFill()
+        val before = vm.layers.map { it.id }.toSet()
+        vm.addLayer()
+        val made = vm.layers.firstOrNull { it.current && it.id !in before } ?: return // no room (the engine said so)
+        vm.rename(made, ColoringRules.addedName(vm.layers.filter { it.id != made.id }.map { it.name }))
+        val now = picture ?: return
+        // as a Color button leaves it: the Outline locked, so his lines can't be changed by accident
+        setOutlineLocked(now, true)
+        if (tool != null && now.isAdded(made.id)) tools[made.id] = tool
+        if (!addTold) {
+            addTold = true
+            vm.message = ColoringRules.ADD_SAID
+        }
+    }
+
+    /** [id] moved to [index] of the bar (top first, as the layers lie), one undo step; the canvas follows at once. */
+    fun moveLayer(id: ULong, index: Int) {
+        val p = picture ?: return
+        if (p.order.none { it.id == id }) return
+        val l = vm.layers.firstOrNull { it.id == id } ?: return
+        if (vm.layers.indexOf(l) == index) return
+        vm.moveTo(l, index.coerceIn(0, vm.layers.lastIndex))
+    }
+
+    /** The small menu of a layer's button (held and let go), for its layer [layerMenu], or none. */
+    var layerMenu by mutableStateOf<ULong?>(null)
+        private set
+
+    /** The layer asked about before it is removed, or none. */
+    var removeAsked by mutableStateOf<ULong?>(null)
+        private set
+
+    fun openLayerMenu(id: ULong) {
+        if (picture?.order?.any { it.id == id } == true) layerMenu = id
+    }
+
+    fun closeLayerMenu() {
+        layerMenu = null
+    }
+
+    /** The menu's Move up (-1) or Move down (+1): the layer one place along. */
+    fun moveFromMenu(id: ULong, by: Int) {
+        val p = picture ?: return
+        val i = p.order.indexOfFirst { it.id == id }
+        if (i < 0) return
+        val to = i + by
+        if (to in p.order.indices) moveLayer(id, to)
+    }
+
+    /** The menu's Remove layer: asked first. */
+    fun askRemove(id: ULong) {
+        layerMenu = null
+        if (ColoringRules.removable(picture, id)) removeAsked = id
+    }
+
+    /** "Remove this layer?" answered: [yes], it goes (one undo step; Undo brings it back). */
+    fun answerRemove(yes: Boolean) {
+        val id = removeAsked
+        removeAsked = null
+        if (yes && id != null) removeLayer(id)
+    }
+
+    private fun removeLayer(id: ULong) {
+        val p = picture ?: return
+        if (!ColoringRules.removable(p, id)) return
+        // the chosen layer going: the one below it chosen first (as its button would)
+        if (p.currentId == id) ColoringRules.afterRemoving(p, id)?.let(::pickLayer)
+        val l = vm.layers.firstOrNull { it.id == id } ?: return
+        if (l.locked) return
+        vm.delete(l)
+        tools.remove(id)
     }
 
     private fun setOutlineLocked(p: ColoringPicture, on: Boolean) {
@@ -235,6 +341,12 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     /** A layer's eye: it hides, or shows again. */
     fun toggleEye(which: ColoringLayer) {
         val id = picture?.layer(which)?.id ?: return
+        toggleEyeOf(id)
+    }
+
+    /** M16: [id]'s eye (a layer he added too). */
+    fun toggleEyeOf(id: ULong) {
+        if (picture?.order?.any { it.id == id } != true) return
         vm.layers.firstOrNull { it.id == id }?.let(vm::toggleVisible)
     }
 
@@ -283,8 +395,7 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
 
     /** Fill left, painting with the brush in use before it (else the layer's own brush). */
     private fun backToBrush() {
-        val which = picture?.current
-        val id = brushBeforeFill ?: which?.let { toolOf(it).brushId }
+        val id = brushBeforeFill ?: picture?.let { p -> p.currentId?.let { toolOf(p, it).brushId } } // M16: by id
         brushBeforeFill = null
         val brush = KidBrushes.byId(id)
         if (brush != null) engine.chooseBrush(brush) else leaveFill()
@@ -439,13 +550,18 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         }
     }
 
-    /** After [step] was undone: whether Undo goes on (a layer button's step); a step of making the picture is put back at once. */
-    private fun undoGoesOn(step: String?): Boolean {
-        if (ColoringRules.isSetup(step)) {
+    /**
+     * After [step] was undone: whether Undo goes on (a layer button's step, M16: or New layer's
+     * name); a step of making the picture is put back at once (M16: told apart from New layer's as
+     * the drawing stopped being a coloring picture).
+     */
+    private fun undoGoesOn(step: String?): Boolean = when (ColoringRules.afterUndo(step, stillColoring = picture != null)) {
+        ColoringRules.AfterUndo.PUT_BACK -> {
             vm.redo()
-            return false
+            false
         }
-        return ColoringRules.isLayerSwitch(step)
+        ColoringRules.AfterUndo.GO_ON -> true
+        ColoringRules.AfterUndo.STOP -> false
     }
 
     /** Redo: the layer buttons' steps come back with the stroke after them. */
@@ -462,9 +578,15 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
     private fun redoSteps(most: Int) {
         repeat(most) {
             if (!vm.canRedo) return
-            if (!ColoringRules.isLayerSwitch(stepOf { vm.redo() })) return
+            val step = stepOf { vm.redo() }
+            // M16: a layer he added comes back with its name
+            if (ColoringRules.redoTakesNext(step, nextRedo()) && vm.canRedo) vm.redo()
+            if (!ColoringRules.isLayerSwitch(step)) return
         }
     }
+
+    /** M16: the name of the step Redo would bring back next, if the engine's history says. */
+    private fun nextRedo(): String? = runCatching { vm.session?.undoTrail(1u)?.redo?.firstOrNull()?.name }.getOrNull()
 
     // polish: an undo or redo made by ProCraft's own gestures (two fingers tapped) grouped as the
     // Undo and Redo buttons group theirs
@@ -489,6 +611,8 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
         try {
             if (n.text.trim().startsWith("Undo")) {
                 if (undoGoesOn(step)) undoSteps(ColoringRules.MOST_STEPS_A_TAP - 1)
+            } else if (ColoringRules.redoTakesNext(step, nextRedo())) {
+                vm.redo() // M16: a layer he added comes back with its name
             } else if (ColoringRules.isLayerSwitch(step)) {
                 redoSteps(ColoringRules.MOST_STEPS_A_TAP - 1)
             }

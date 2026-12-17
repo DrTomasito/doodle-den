@@ -439,6 +439,26 @@ def walk() -> None:
                 shell("input", "stylus", "tap", str(cx), str(cy))
                 settle("the fill")
                 shot("coloring-fill")
+            # M16: New layer adds "Layer 1" above Color; held a moment and dragged onto Color, it goes under it
+            if tap("New layer"):
+                settle("New layer")
+                added, color = wait_for("Layer 1", 20), wait_for("Color", 10)
+                if added is None or color is None:
+                    warnings.append("M16: New layer made no \"Layer 1\" button")
+                else:
+                    shot("coloring-new-layer")
+                    (ax, ay), (bx, by) = added.centre, color.centre
+                    shell("input", "stylus", "motionevent", "DOWN", str(ax), str(ay))
+                    time.sleep(1.2)
+                    for i in range(1, 9):
+                        shell("input", "stylus", "motionevent", "MOVE", str(ax + (bx - ax) * i // 8), str(ay + (by - ay) * i // 8))
+                    shell("input", "stylus", "motionevent", "UP", str(bx), str(by))
+                    settle("Layer 1 dragged")
+                    added, color = wait_for("Layer 1", 10), wait_for("Color", 10)
+                    moved = added is not None and color is not None and (added.centre[1] > color.centre[1] or added.centre[0] > color.centre[0])
+                    if not moved:
+                        warnings.append("M16: Layer 1, held and dragged onto Color, didn't move under it")
+                    shot("coloring-layer-moved")
         if go_home():
             shot("home-end-coloring")
     if not app_running():

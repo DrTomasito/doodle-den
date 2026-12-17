@@ -1,6 +1,7 @@
 package io.github.drtomasito.doodleden
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -45,12 +46,14 @@ class PuppetSkeletonsTest {
                     assertNull("$s: the root turns freely", b.limit)
                 }
             }
-            // Every part and every face has bones, and they exist.
+            // Every part and every face is in the table (not the body's fallback), and its bones exist.
             for (part in CharacterRules.parts(s) + CharacterRules.FACES) {
+                assertTrue("$s: ${part.layerName} is in the table", PuppetSkeletons.carries(s, part.layerName))
                 val bones = PuppetSkeletons.bonesFor(s, part.layerName)
                 assertTrue("$s: ${part.layerName} has a bone", bones.isNotEmpty())
                 for (b in bones) assertNotNull("$s: ${part.layerName}'s bone $b exists", t.bone(b))
                 for (piece in PuppetSkeletons.pieces(s, part)) {
+                    assertTrue("$s: $piece is in the table", PuppetSkeletons.carries(s, piece))
                     for (b in PuppetSkeletons.bonesFor(s, piece)) assertNotNull("$s: $piece's bone $b exists", t.bone(b))
                     assertNotNull("$s: $piece has a place in the stack", PuppetSkeletons.stackPlace(s, piece))
                 }
@@ -67,8 +70,17 @@ class PuppetSkeletonsTest {
                 for (k in 1 until h.chain.size) assertEquals("$s: handle ${h.bone}'s chain", h.chain[k - 1], t.bone(h.chain[k])!!.parent)
                 if (h.chain.size == 2) assertTrue("$s: ${h.bone} bends one way", PuppetSkeletons.bendWay(s, h.bone) != 0)
             }
-            // Standing is within every limit.
-            assertEquals("$s: standing is within the limits", emptyList<String>(), PuppetSolve.pastLimits(s, PuppetSkeletons.standingPose(s)))
+            // Arms and legs are limbs (a pose says where they point); the body, head, tails and wings are not.
+            for (b in t.bones) {
+                val limb = t.handles.any { it.chain.size == 2 && b.name in it.chain }
+                assertEquals("$s: ${b.name} is a limb", limb, PuppetSkeletons.isLimb(s, b.name))
+            }
+            // Standing, and the doll as drawn, are within every limit.
+            val doll = PuppetSkeletons.defaultPuppet(s, 2400, 1600)
+            assertEquals("$s: standing is within the limits", emptyList<String>(), PuppetSolve.pastLimits(doll, PuppetSkeletons.standingPose(s)))
+            assertEquals("$s: the doll as drawn is within the limits", emptyList<String>(), PuppetSolve.pastLimits(doll, Pose()))
+            // A two-leg skeleton has no wings: its table does not pretend to carry them.
+            if (s == Skeleton.TWO_LEGS) assertFalse(PuppetSkeletons.carries(s, "Left wing"))
             // Mirror pairs exist; for facing-you skeletons their limits are each other's mirror.
             for ((l, r) in t.mirrorPairs) {
                 val a = t.bone(l)!!
@@ -77,7 +89,8 @@ class PuppetSkeletonsTest {
                     val m = a.limit!!.mirrored()
                     assertEquals("$s: $l and $r limits mirror", 0f, PuppetMath.normalize(m.from - b.limit!!.from), 1e-3f)
                     assertEquals("$s: $l and $r limits mirror", m.to - m.from, b.limit!!.to - b.limit!!.from, 1e-3f)
-                    assertEquals("$s: $l and $r stand as mirrors", 0f, PuppetMath.normalize(180f - a.standing - b.standing), 1e-3f)
+                    val sum = if (a.limb) 180f - a.standing - b.standing else a.standing + b.standing
+                    assertEquals("$s: $l and $r stand as mirrors", 0f, PuppetMath.normalize(sum), 1e-3f)
                 }
             }
         }

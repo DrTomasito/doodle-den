@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 
-/** Animation A1: where everything is for a pose, dragging a hand, fixing joints, mirror. */
+/** Animation A1: where everything is for a pose, dragging a hand, fixing joints, mirror, limits. */
 class PuppetSolveTest {
     private val two = PuppetSkeletons.defaultPuppet(Skeleton.TWO_LEGS, 2400, 1600)
     private val standing = PuppetSkeletons.standingPose(Skeleton.TWO_LEGS)
@@ -17,25 +17,33 @@ class PuppetSolveTest {
     private fun assertNear(msg: String, expected: PuppetPoint, actual: PuppetPoint, tol: Float) =
         assertTrue("$msg: expected $expected, was $actual", expected.distanceTo(actual) <= tol)
 
-    private fun reachOf(p: Puppet, upper: String, lower: String) = p.bone(lower)!!.tip.distanceTo(p.bone(lower)!!.joint) + p.bone(upper)!!.length
+    private fun reachOf(p: Puppet, upper: String, lower: String) = p.bone(lower)!!.length + p.bone(upper)!!.length
 
-    /** The page point [r] pixels from [from] pointing [angle]. */
+    /** The point [r] pixels from [from] pointing [angle]. */
     private fun out(from: PuppetPoint, angle: Float, r: Float) = from + PuppetMath.dir(angle) * r
 
+    /** [p] with [bone]'s joint and tip replaced. */
+    private fun withBone(p: Puppet, bone: String, joint: PuppetPoint, tip: PuppetPoint) =
+        p.copy(bones = p.bones.map { if (it.name == bone) it.copy(joint = joint, tip = tip) else it })
+
     @Test
-    fun theDrawnPoseShowsItAsDrawn() {
+    fun theEmptyPoseShowsItAsDrawn() {
         for (s in Skeleton.entries) {
             val p = PuppetSkeletons.defaultPuppet(s, 1200, 2000)
-            val f = PuppetSolve.solve(p, PuppetSolve.drawnPose(p))
-            for (b in p.bones) {
-                assertNear("$s ${b.name} joint", b.joint, f.bones.getValue(b.name).joint, 0.05f)
-                assertNear("$s ${b.name} tip", b.tip, f.bones.getValue(b.name).tip, 0.05f)
+            for (pose in listOf(Pose(), PuppetSolve.drawnPose(p))) {
+                val f = PuppetSolve.solve(p, pose)
+                for (b in p.bones) {
+                    assertNear("$s ${b.name} joint", b.joint, f.bones.getValue(b.name).joint, 0.05f)
+                    assertNear("$s ${b.name} tip", b.tip, f.bones.getValue(b.name).tip, 0.05f)
+                }
+                for (d in f.parts) {
+                    val box = d.part.box
+                    assertNear("$s ${d.part.layer} corner", PuppetPoint(box.left.toFloat(), box.top.toFloat()), d.map(0f, 0f), 0.05f)
+                    assertNear("$s ${d.part.layer} far corner", PuppetPoint((box.left + box.width).toFloat(), (box.top + box.height).toFloat()), d.map(box.width.toFloat(), box.height.toFloat()), 0.05f)
+                }
             }
-            for (d in f.parts) {
-                val box = d.part.box
-                assertNear("$s ${d.part.layer} corner", PuppetPoint(box.left.toFloat(), box.top.toFloat()), d.map(0f, 0f), 0.05f)
-                assertNear("$s ${d.part.layer} far corner", PuppetPoint((box.left + box.width).toFloat(), (box.top + box.height).toFloat()), d.map(box.width.toFloat(), box.height.toFloat()), 0.05f)
-            }
+            // As drawn, nothing is turned (arms and legs keep their drawn angle to their parent).
+            for ((n, t) in PuppetSolve.turns(p, Pose())) if (!PuppetSkeletons.isLimb(s, n)) assertEquals("$s $n", 0f, t, 1e-3f)
         }
     }
 
@@ -46,65 +54,114 @@ class PuppetSolveTest {
         assertEquals(listOf(CharacterPart.FACE_SAD), f.parts.mapNotNull { it.part.face })
         assertEquals(two.parts.count { it.face == null } + 1, f.parts.size)
         assertEquals(CharacterPart.FACE_HAPPY, PuppetSolve.solve(two, standing).face)
-        // Drawn bottom to top.
         assertEquals(f.parts.map { it.part.order }.sorted(), f.parts.map { it.part.order })
     }
 
     @Test
-    fun aPresetPointsTheSameWayHoweverTheArmsWereDrawn() {
-        // Arms drawn up (a cheer) and arms drawn down, otherwise the same character.
-        fun withArms(leftAngle: Float, rightAngle: Float): Puppet {
+    fun whatHangsFromTheBodyTurnsWithItAndSolvingAgreesWithPlaying() {
+        // Review 2: a pose of the body alone turns the whole character, as drawn.
+        val lean = Pose(mapOf("body" to -30f))
+        val a = PuppetSolve.angles(two, lean)
+        for (b in two.bones) assertAngle("${b.name} turned with the body", b.drawnAngle - 30f, a.getValue(b.name))
+        val turns = PuppetSolve.turns(two, lean)
+        val drawn = PuppetSolve.turns(two, Pose())
+        for (b in two.bones) if (b.name != "body") assertAngle("${b.name} keeps its turn", drawn.getValue(b.name), turns.getValue(b.name), 0.01f)
+        // Playing it shows the same, not a lopsided version.
+        val move = Move("lean", "Lean", Skeleton.TWO_LEGS, listOf(MoveFrame(lean)), SmoothEnd.LOOP, Smooth.OFF)
+        val played = PuppetSolve.angles(two, PuppetPlay.poseAt(two, move, 10f))
+        for (b in two.bones) assertAngle("${b.name} played", a.getValue(b.name), played.getValue(b.name), 0.01f)
+    }
+
+    @Test
+    fun aPresetPointsArmsAndLegsTheSameWayHoweverTheyWereDrawn() {
+        // Arms drawn up and short, and down and long, otherwise the same character.
+        fun withArms(leftAngle: Float, rightAngle: Float, scale: Float): Puppet {
             var p = two
             for ((side, angle) in listOf("left" to leftAngle, "right" to rightAngle)) {
                 val u = p.bone("arm_${side}_upper")!!
                 val l = p.bone("arm_${side}_lower")!!
-                val elbow = u.joint + PuppetMath.dir(angle) * u.length
-                val hand = elbow + PuppetMath.dir(angle) * l.length * 1.3f
-                p = p.copy(bones = p.bones.map { b -> when (b.name) { u.name -> b.copy(tip = elbow); l.name -> b.copy(joint = elbow, tip = hand); else -> b } })
+                val elbow = u.joint + PuppetMath.dir(angle) * (u.length * scale)
+                val hand = elbow + PuppetMath.dir(angle + 20f) * (l.length * scale * 1.3f)
+                p = withBone(withBone(p, u.name, u.joint, elbow), l.name, elbow, hand)
             }
             return p
         }
-        val up = withArms(-60f, -120f)
-        val down = withArms(80f, 100f)
-        // A preset frame: body leaning a little, left arm out and up, its forearm up (a wave), right arm down.
-        val wave = standing.with("body", -80f).with("arm_left_upper", -10f).with("arm_left_lower", -80f).with("arm_right_upper", 95f)
+        val up = withArms(-60f, -120f, 0.6f)
+        val down = withArms(80f, 100f, 1.4f)
+        // A preset frame: body leaning 10 degrees, left arm out and up, its forearm up (a wave), right arm down.
+        val wave = standing.with("body", -10f).with("arm_left_upper", -10f).with("arm_left_lower", -80f).with("arm_right_upper", 95f).with("arm_right_lower", 95f)
         for (p in listOf(up, down)) {
             val b = PuppetSolve.bonePlaces(p, wave)
-            assertAngle("body", -80f, b.getValue("body").angle)
-            assertAngle("left upper arm", -10f, b.getValue("arm_left_upper").angle)
-            assertAngle("left forearm", -80f, b.getValue("arm_left_lower").angle)
-            assertAngle("right upper arm", 95f, b.getValue("arm_right_upper").angle)
-            // The shoulder moved with the leaning body, and the elbow is where the upper arm ends.
+            assertAngle("body", -100f, b.getValue("body").angle)
+            // Arms point as the preset says, turned with the leaning body.
+            assertAngle("left upper arm", -20f, b.getValue("arm_left_upper").angle)
+            assertAngle("left forearm", -90f, b.getValue("arm_left_lower").angle)
+            assertAngle("right upper arm", 85f, b.getValue("arm_right_upper").angle)
+            assertAngle("a leg", 80f, b.getValue("leg_left_upper").angle)
             assertNear("elbow", b.getValue("arm_left_upper").tip, b.getValue("arm_left_lower").joint, 0.05f)
+            assertEquals(emptyList<String>(), PuppetSolve.pastLimits(p, wave))
         }
-        // The two hands point the same way from their shoulders.
-        val hu = PuppetSolve.bonePlaces(up, wave)
-        val hd = PuppetSolve.bonePlaces(down, wave)
-        assertAngle(
-            "hand from shoulder",
-            (hu.getValue("arm_left_lower").tip - hu.getValue("arm_left_upper").joint).angle,
-            (hd.getValue("arm_left_lower").tip - hd.getValue("arm_left_upper").joint).angle,
-            8f,
-        )
     }
 
     @Test
-    fun aPoseMovesInCharacterHeightsAndTheStagePlacesIt() {
+    fun theHeadTailAndWingsTurnFromHowTheyWereDrawn() {
+        // A tail drawn on the left stays on the left under a preset (standing names every bone).
+        val base = two.bone("tail_1")!!.joint
+        var left = two
+        for ((k, name) in listOf("tail_1", "tail_2", "tail_3").withIndex()) {
+            left = withBone(left, name, out(base, 200f, 60f * k), out(base, 200f, 60f * (k + 1)))
+        }
+        val a = PuppetSolve.angles(left, standing)
+        assertAngle("the tail stays where he drew it", 200f, a.getValue("tail_1"))
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(left, standing))
+        // A four-leg head drawn level stays level under "head straight".
+        val dog = PuppetSkeletons.defaultPuppet(Skeleton.FOUR_LEGS, 2400, 1600)
+        val neck = dog.bone("head")!!.joint
+        val level = withBone(dog, "head", neck, neck + PuppetPoint(150f, 0f))
+        assertAngle("level head", 0f, PuppetSolve.angles(level, PuppetSkeletons.standingPose(Skeleton.FOUR_LEGS).with("head", 0f)).getValue("head"))
+        // A head turned 20: from how it was drawn, with the body.
+        assertAngle("head", -90f + 20f - 5f, PuppetSolve.angles(two, Pose(mapOf("body" to -5f, "head" to 20f))).getValue("head"))
+    }
+
+    @Test
+    fun aPoseMovesInCharacterHeightsAndTheStagePlacesItsFeet() {
         val h = PuppetSolve.height(two)
-        val jump = standing.copy(placement = PuppetPlace(y = -0.5f))
+        val jump = standing.copy(shift = PoseShift(y = -0.5f))
         val a = PuppetSolve.bonePlaces(two, standing)
         val b = PuppetSolve.bonePlaces(two, jump)
         for (n in a.keys) assertNear("$n rises half a height", a.getValue(n).joint + PuppetPoint(0f, -0.5f * h), b.getValue(n).joint, 0.05f)
-        // Placed on a stage: the anchor goes where it is put, and flipping swaps sides.
+        // The anchor is the feet: the root's x, the lowest point as drawn.
+        val feet = PuppetSolve.anchor(two)
+        assertEquals(two.bone("body")!!.joint.x, feet.x, 0f)
+        assertEquals(two.parts.maxOf { it.box.top + it.box.height }.toFloat(), feet.y, 0f)
+        // Placed on a stage: the feet go where it is put, and flipping swaps sides.
         val at = PuppetPlace(500f, 700f, 0.5f, 0f, flipped = true)
+        assertNear("feet", PuppetPoint(500f, 700f), PuppetSolve.placementMatrix(two, PoseShift.HOME, at).map(feet), 0.01f)
         val c = PuppetSolve.bonePlaces(two, standing, at)
-        assertNear("anchor", PuppetPoint(500f, 700f), c.getValue("body").joint, 0.05f)
         assertTrue("the left hand is now on the left of the picture", c.getValue("arm_left_lower").tip.x < 500f)
         assertTrue("the right hand on the right", c.getValue("arm_right_lower").tip.x > 500f)
-        // Its matrix and its inverse undo each other.
-        val m = PuppetSolve.placementMatrix(two, PuppetPlace(0.1f, 0.2f, 1.3f, 33f, false), at)
+        val m = PuppetSolve.placementMatrix(two, PoseShift(0.1f, 0.2f, 1.3f, 33f, false, 0.9f), at)
         assertNear("inverse", PuppetPoint(123f, 456f), m.inverse().map(m.map(PuppetPoint(123f, 456f))), 0.01f)
         assertTrue(m.flips)
+    }
+
+    @Test
+    fun squashAndFallOverPivotAboutTheFeetOfAnyCharacter() {
+        // Review 7: a tall two-leg doll and a round cat; one squash and one fall each keep the feet put.
+        val robot = PuppetSkeletons.defaultPuppet(Skeleton.TWO_LEGS, 1200, 2000)
+        val cat = PuppetSkeletons.defaultPuppet(Skeleton.FOUR_LEGS, 2400, 1600)
+        for (p in listOf(robot, cat)) {
+            val feet = PuppetSolve.anchor(p)
+            for (shift in listOf(PoseShift(stretch = 0.7f), PoseShift(turn = 90f), PoseShift(size = 2f), PoseShift(turn = -90f, stretch = 1.3f))) {
+                assertNear("${p.skeleton} $shift", feet, PuppetSolve.placementMatrix(p, shift, PuppetSolve.asDrawn(p)).map(feet), 0.01f)
+            }
+            // Squashed, the lowest bone end stays on the ground (it was at or above the feet), the top comes down.
+            val stand = PuppetSkeletons.standingPose(p.skeleton)
+            val flat = PuppetSolve.bonePlaces(p, stand.copy(shift = PoseShift(stretch = 0.64f)))
+            val tall = PuppetSolve.bonePlaces(p, stand)
+            val top = { m: Map<String, BonePlace> -> m.values.minOf { minOf(it.joint.y, it.tip.y) } }
+            assertEquals("${p.skeleton}: the top comes down to 0.8 of its height above the feet", feet.y - 0.8f * (feet.y - top(tall)), top(flat), 0.05f)
+        }
     }
 
     @Test
@@ -116,19 +173,21 @@ class PuppetSolveTest {
             for (k in listOf(0.45f, 0.6f, 0.8f, 0.95f)) {
                 val target = out(shoulder, angle, k * r)
                 val pose = PuppetSolve.reach(two, standing, "arm_left_lower", target)
-                val hand = PuppetSolve.bonePlaces(two, pose).getValue("arm_left_lower").tip
-                assertNear("hand at $angle°, ${k}R", target, hand, 1f)
-                assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, pose))
+                assertNear("hand at $angle°, ${k}R", target, PuppetSolve.bonePlaces(two, pose).getValue("arm_left_lower").tip, 1f)
+                assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, pose))
             }
             angle += 7.5f
         }
-        // The same on a flipped, turned, bigger stage: the target is page pixels.
+        // On a flipped, turned, bigger stage, and with the body leaning: the target is page pixels.
         val at = PuppetPlace(1500f, 900f, 1.5f, 20f, flipped = true)
-        val m = PuppetSolve.placementMatrix(two, PuppetPlace.HOME, at)
+        val leaning = standing.with("body", 15f)
+        val m = PuppetSolve.placementMatrix(two, PoseShift.HOME, at)
+        val leanShoulder = PuppetSolve.bonePlaces(two, leaning).getValue("arm_left_upper").joint
         for (a in listOf(-30f, 20f, 70f)) {
-            val target = m.map(out(shoulder, a, 0.7f * r))
-            val pose = PuppetSolve.reach(two, standing, "arm_left_lower", target, at)
+            val target = m.map(out(leanShoulder, a, 0.7f * r))
+            val pose = PuppetSolve.reach(two, leaning, "arm_left_lower", target, at)
             assertNear("on a stage at $a°", target, PuppetSolve.bonePlaces(two, pose, at).getValue("arm_left_lower").tip, 1f)
+            assertAngle("the body stays leaning", 15f, pose.directions.getValue("body"))
         }
         // A foot and a paw too.
         val hip = two.bone("leg_left_upper")!!.joint
@@ -150,6 +209,15 @@ class PuppetSolveTest {
     }
 
     @Test
+    fun aTargetThatIsNotANumberLeavesThePose() {
+        // Review 5.
+        for (t in listOf(PuppetPoint(Float.NaN, 100f), PuppetPoint(100f, Float.POSITIVE_INFINITY), PuppetPoint(Float.NEGATIVE_INFINITY, Float.NaN))) {
+            for (bone in listOf("arm_left_lower", "head", "tail_3")) assertTrue("$bone to $t", PuppetSolve.reach(two, standing, bone, t) === standing)
+        }
+        assertTrue(PuppetSolve.moveJoint(two, "head", PuppetPoint(Float.NaN, 0f)) === two)
+    }
+
+    @Test
     fun outOfReachTheLimbIsStraightAndPointsAtIt() {
         val shoulder = two.bone("arm_left_upper")!!.joint
         val r = reachOf(two, "arm_left_upper", "arm_left_lower")
@@ -161,7 +229,7 @@ class PuppetSolveTest {
     }
 
     @Test
-    fun elbowsAndKneesNeverPassTheirLimitsAllAround() {
+    fun noBonePassesItsLimitDraggedAllAround() {
         for (s in Skeleton.entries) {
             val p = PuppetSkeletons.defaultPuppet(s, 2400, 1600)
             val stand = PuppetSkeletons.standingPose(s)
@@ -174,9 +242,9 @@ class PuppetSolveTest {
                     while (a < 360f) {
                         val target = out(base, a, k * r)
                         val fresh = PuppetSolve.reach(p, stand, h.bone, target)
-                        assertEquals("$s ${h.bone} at $a°, ${k}R", emptyList<String>(), PuppetSolve.pastLimits(s, fresh))
+                        assertEquals("$s ${h.bone} at $a°, ${k}R", emptyList<String>(), PuppetSolve.pastLimits(p, fresh))
                         dragged = PuppetSolve.reach(p, dragged, h.bone, target)
-                        assertEquals("$s ${h.bone} dragged to $a°, ${k}R", emptyList<String>(), PuppetSolve.pastLimits(s, dragged))
+                        assertEquals("$s ${h.bone} dragged to $a°, ${k}R", emptyList<String>(), PuppetSolve.pastLimits(p, dragged))
                         a += 5f
                     }
                 }
@@ -184,117 +252,143 @@ class PuppetSolveTest {
         }
     }
 
-    @Test
-    fun aSmoothDragNeverMakesTheElbowJump() {
-        val shoulder = two.bone("arm_left_upper")!!.joint
-        val r = reachOf(two, "arm_left_upper", "arm_left_lower")
+    /** Drags [lower]'s handle round an arc at 0.7 reach from [from]° to [to]° and back, then in and out along [line]°. */
+    private fun smoothDrag(upper: String, lower: String, from: Float, to: Float, line: Float, way: Int) {
+        val joint = two.bone(upper)!!.joint
+        val r = reachOf(two, upper, lower)
+        val path = ArrayList<PuppetPoint>()
+        val step = if (to > from) 0.5f else -0.5f
+        var a = from
+        while ((to - a) * step >= 0f) { path += out(joint, a, 0.7f * r); a += step }
+        while ((a - line) * step >= 0f) { path += out(joint, a, 0.7f * r); a -= step }
+        for (i in 0..200) path += out(joint, line, (0.7f - 0.4f * i / 200f) * r)
+        for (i in 0..1200) path += out(joint, line, (0.3f + 1.2f * i / 1200f) * r)
         var pose = standing
         var lastElbow: PuppetPoint? = null
-        // Out and up, back down to 20 degrees, then a straight line in toward the shoulder and out again.
-        val path = ArrayList<PuppetPoint>()
-        var a = 90f
-        while (a >= -60f) { path += out(shoulder, a, 0.7f * r); a -= 1f }
-        while (a <= 20f) { path += out(shoulder, a, 0.7f * r); a += 1f }
-        for (i in 0..100) path += out(shoulder, 20f, (0.7f - 0.4f * i / 100f) * r)
-        for (i in 0..200) path += out(shoulder, 20f, (0.3f + 1.2f * i / 200f) * r)
+        var lastBend: Float? = null
         for (target in path) {
-            pose = PuppetSolve.reach(two, pose, "arm_left_lower", target)
+            pose = PuppetSolve.reach(two, pose, lower, target)
             val b = PuppetSolve.bonePlaces(two, pose)
-            val bend = PuppetMath.turn(b.getValue("arm_left_upper").angle, b.getValue("arm_left_lower").angle)
-            assertTrue("the elbow bends its own way ($bend)", bend <= 0.01f)
-            val elbow = b.getValue("arm_left_lower").joint
-            lastElbow?.let { assertTrue("the elbow moved ${it.distanceTo(elbow)}", it.distanceTo(elbow) < 0.1f * r) }
+            val bend = PuppetMath.turn(b.getValue(upper).angle, b.getValue(lower).angle)
+            assertTrue("$lower bends its own way ($bend)", bend * way >= -0.01f)
+            val elbow = b.getValue(lower).joint
+            if (lastElbow != null) {
+                assertTrue("$lower: the elbow moved ${lastElbow.distanceTo(elbow)}", lastElbow.distanceTo(elbow) < 0.04f * r)
+                assertTrue("$lower: the bend jumped from $lastBend to $bend", abs(bend - lastBend!!) < 6f)
+            }
             lastElbow = elbow
+            lastBend = bend
         }
     }
 
     @Test
-    fun aHeadTurnsWithinItsLimitAndATailCurls() {
+    fun aSmoothDragNeverMakesAnElbowOrKneeJump() {
+        smoothDrag("arm_left_upper", "arm_left_lower", 90f, -60f, 20f, -1)
+        smoothDrag("arm_right_upper", "arm_right_lower", 90f, 240f, 160f, 1)
+        smoothDrag("leg_left_upper", "leg_left_lower", 100f, 30f, 60f, 1)
+    }
+
+    @Test
+    fun aHeadTurnsWithinItsLimitAndATailCurlsTowardTheFinger() {
         val neck = two.bone("head")!!.joint
         val pose = PuppetSolve.reach(two, standing, "head", out(neck, 0f, 300f))
-        assertAngle("the head turns as far as it may", -60f, pose.directions.getValue("head"), 0.01f)
+        assertAngle("the head turns as far as it may", 30f, pose.directions.getValue("head"), 0.01f)
         val toward = PuppetSolve.reach(two, standing, "head", out(neck, -80f, 300f))
-        assertAngle("the head looks toward it", -80f, toward.directions.getValue("head"))
-        // A tail tip pulled a little nearer than its length curls to reach it.
+        assertAngle("the head looks toward it", 10f, toward.directions.getValue("head"))
+        // Review 9: a tail tip pulled nearer than its length curls toward the side the finger is on.
         val base = two.bone("tail_1")!!.joint
+        val tailLine = two.bone("tail_1")!!.drawnAngle
         val length = listOf("tail_1", "tail_2", "tail_3").sumOf { two.bone(it)!!.length.toDouble() }.toFloat()
-        for ((angle, k) in listOf(40f to 0.8f, 0f to 0.7f, 60f to 0.95f)) {
-            val target = out(base, angle, k * length)
+        for ((side, k) in listOf(25f to 0.8f, -25f to 0.8f, 40f to 0.7f, -40f to 0.7f, 10f to 0.95f, -10f to 0.95f)) {
+            val target = out(base, tailLine + side, k * length)
             val curled = PuppetSolve.reach(two, standing, "tail_3", target)
-            assertNear("tail at $angle°", target, PuppetSolve.bonePlaces(two, curled).getValue("tail_3").tip, 1.5f)
-            assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, curled))
+            assertNear("tail at $side°", target, PuppetSolve.bonePlaces(two, curled).getValue("tail_3").tip, 1.5f)
+            val t = PuppetSolve.turns(two, curled)
+            assertTrue("the tail curls toward the finger ($side°)", (t.getValue("tail_2") + t.getValue("tail_3")) * side > 0f)
+            assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, curled))
         }
         // A wing turns toward the finger.
         val bird = PuppetSkeletons.defaultPuppet(Skeleton.WINGS, 2400, 1600)
         val wing = bird.bone("wing_left")!!.joint
         val up = PuppetSolve.reach(bird, PuppetSkeletons.standingPose(Skeleton.WINGS), "wing_left", out(wing, -50f, 200f))
-        assertAngle("wing", -50f, up.directions.getValue("wing_left"))
+        assertAngle("wing", -50f, PuppetSolve.angles(bird, up).getValue("wing_left"))
     }
 
     @Test
-    fun aBentLimbIsRoundAndEndsWhereItsBonesDo() {
-        val pose = standing.with("arm_left_upper", 0f).with("arm_left_lower", -90f)
+    fun aBentLimbIsRoundAndAStiffPartTurnsWithItsBone() {
+        val pose = standing.with("arm_left_upper", 0f).with("arm_left_lower", -90f).with("body", -15f).with("head", 20f)
         val f = PuppetSolve.solve(two, pose)
         val arm = f.parts.first { it.part.layer == "Left arm" }
         assertTrue(arm is PartDraw.Bent)
         val box = arm.part.box
-        fun pic(p: PuppetPoint) = arm.map(p.x - box.left, p.y - box.top)
+        fun pic(d: PartDraw, p: PuppetPoint) = d.map(p.x - d.part.box.left, p.y - d.part.box.top)
         val b = f.bones
-        assertNear("shoulder", b.getValue("arm_left_upper").joint, pic(two.bone("arm_left_upper")!!.joint), 0.5f)
-        assertNear("hand", b.getValue("arm_left_lower").tip, pic(two.bone("arm_left_lower")!!.tip), 0.5f)
-        // Along the arm as drawn, the picture moves without a jump (no fold).
+        assertNear("shoulder", b.getValue("arm_left_upper").joint, pic(arm, two.bone("arm_left_upper")!!.joint), 0.5f)
+        assertNear("hand", b.getValue("arm_left_lower").tip, pic(arm, two.bone("arm_left_lower")!!.tip), 0.5f)
         val from = two.bone("arm_left_upper")!!.joint
         val to = two.bone("arm_left_lower")!!.tip
         var last: PuppetPoint? = null
         for (i in 0..200) {
-            val p = pic(from + (to - from) * (i / 200f))
+            val p = pic(arm, from + (to - from) * (i / 200f))
             last?.let { assertTrue("step $i moved ${it.distanceTo(p)}", it.distanceTo(p) < (to - from).length / 200f * 3f) }
             last = p
         }
         val grid = arm.mesh(4, 6)
         assertEquals(5 * 7 * 2, grid.size)
         assertNear("mesh corner", arm.map(0f, 0f), PuppetPoint(grid[0], grid[1]), 0.001f)
-        // A stiff part's matrix is the same as its map.
+        assertNear("mesh far corner", arm.map(box.width.toFloat(), box.height.toFloat()), PuppetPoint(grid[grid.size - 2], grid[grid.size - 1]), 0.001f)
+        // The head, turned with the leaning body and then on its own: its picture's neck and top go where its bone does.
         val head = f.parts.first { it.part.layer == "Head" } as PartDraw.Rigid
-        assertNear("rigid", head.matrix.map(10f, 20f), head.map(10f, 20f), 0.001f)
+        assertNear("neck", b.getValue("head").joint, pic(head, two.bone("head")!!.joint), 0.05f)
+        assertNear("top of the head", b.getValue("head").tip, pic(head, two.bone("head")!!.tip), 0.05f)
+        assertAngle("the head points", -90f - 15f + 20f, b.getValue("head").angle)
         assertEquals(9, head.matrix.androidValues().size)
     }
 
     @Test
-    fun movingAJointMovesTheTipThatMeetsIt() {
+    fun movingAJointOrATipMovesWhereTheyMeet() {
         val elbow = two.bone("arm_left_lower")!!.joint
         val moved = PuppetSolve.moveJoint(two, "arm_left_lower", elbow + PuppetPoint(12f, -7f))
         assertNear("lower arm's joint", elbow + PuppetPoint(12f, -7f), moved.bone("arm_left_lower")!!.joint, 0.001f)
         assertNear("upper arm's tip", elbow + PuppetPoint(12f, -7f), moved.bone("arm_left_upper")!!.tip, 0.001f)
         assertEquals(two.bone("arm_left_lower")!!.tip, moved.bone("arm_left_lower")!!.tip)
         assertEquals(setOf("arm_left_lower"), moved.handPlaced)
-        // A shoulder is not where the body ends: the body stays.
         val shoulder = PuppetSolve.moveJoint(moved, "arm_left_upper", PuppetPoint(1300f, 700f))
         assertEquals(two.bone("body"), shoulder.bone("body"))
         assertEquals(setOf("arm_left_lower", "arm_left_upper"), shoulder.handPlaced)
-        // The part swings from the new place at once.
         val turned = PuppetSolve.bonePlaces(shoulder, standing.with("arm_left_upper", 0f))
         assertNear("from the new shoulder", PuppetPoint(1300f, 700f), turned.getValue("arm_left_upper").joint, 0.01f)
+        // A hand moved: the forearm ends there; the upper arm's tip moved: the elbow moves with it.
+        val hand = PuppetSolve.moveTip(two, "arm_left_lower", PuppetPoint(1700f, 900f))
+        assertEquals(PuppetPoint(1700f, 900f), hand.bone("arm_left_lower")!!.tip)
+        assertEquals(setOf("arm_left_lower"), hand.handPlacedTips)
+        val newElbow = PuppetSolve.moveTip(two, "arm_left_upper", elbow + PuppetPoint(5f, 5f))
+        assertEquals(elbow + PuppetPoint(5f, 5f), newElbow.bone("arm_left_lower")!!.joint)
+        assertEquals(two.bone("arm_right_lower"), newElbow.bone("arm_right_lower"))
     }
 
     @Test
     fun mirrorSwapsSidesAndTwiceIsThePoseItself() {
-        val pose = standing.with("arm_left_upper", 10f).with("arm_left_lower", -70f).with("body", -80f).with("head", -95f)
-            .copy(placement = PuppetPlace(0.2f, -0.1f, 1.1f, 15f, false), face = CharacterPart.FACE_SURPRISED)
+        val pose = standing.with("arm_left_upper", 10f).with("arm_left_lower", -70f).with("body", -10f).with("head", 15f).with("tail_1", 30f)
+            .copy(shift = PoseShift(0.2f, -0.1f, 1.1f, 15f, false), face = CharacterPart.FACE_SURPRISED)
         val m = PuppetSolve.mirror(Skeleton.TWO_LEGS, pose)
         assertAngle("the right arm does what the left did", 170f, m.directions.getValue("arm_right_upper"))
         assertAngle("its forearm", -110f, m.directions.getValue("arm_right_lower"))
         assertAngle("the left arm hangs as the right did", 90f, m.directions.getValue("arm_left_upper"))
-        assertAngle("the body leans the other way", -100f, m.directions.getValue("body"))
-        assertEquals(-0.2f, m.placement.x, 1e-6f)
-        assertEquals(-15f, m.placement.turn, 1e-6f)
+        assertAngle("the body leans the other way", 10f, m.directions.getValue("body"))
+        assertAngle("the head turns the other way", -15f, m.directions.getValue("head"))
+        assertAngle("the tail curls the other way, on its own side", -30f, m.directions.getValue("tail_1"))
+        assertEquals(-0.2f, m.shift.x, 1e-6f)
+        assertEquals(-15f, m.shift.turn, 1e-6f)
         assertEquals(CharacterPart.FACE_SURPRISED, m.face)
-        assertAngle("the tail stays on its side", 21f, m.directions.getValue("tail_1"))
-        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, m))
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, m))
         val back = PuppetSolve.mirror(Skeleton.TWO_LEGS, m)
         assertEquals(pose.directions.keys, back.directions.keys)
         for ((k, v) in pose.directions) assertAngle("twice: $k", v, back.directions.getValue(k), 1e-3f)
-        assertEquals(pose.placement, back.placement)
+        assertEquals(pose.shift, back.shift)
+        // A home pose mirrors to itself exactly (no -0.0).
+        assertEquals(Pose(), PuppetSolve.mirror(Skeleton.TWO_LEGS, Pose()))
+        assertEquals(Pose(mapOf("body" to 0f)), PuppetSolve.mirror(Skeleton.TWO_LEGS, Pose(mapOf("body" to 0f))))
         // Four legs: each near leg swaps with its far one.
         val dog = PuppetSkeletons.standingPose(Skeleton.FOUR_LEGS).with("front_leg_1_upper", 60f).with("back_leg_2_lower", 120f)
         val md = PuppetSolve.mirror(Skeleton.FOUR_LEGS, dog)
@@ -305,86 +399,99 @@ class PuppetSolveTest {
     }
 
     @Test
-    fun whatHangsFromATurnedBoneTurnsWithIt() {
-        val bent = PuppetSolve.turnWithChildren(Skeleton.TWO_LEGS, standing, "arm_left_upper", -30f)
+    fun turningABoneTurnsWhatHangsFromIt() {
+        val bent = PuppetSolve.turnWithChildren(two, standing, "arm_left_upper", -30f)
         assertAngle("upper", 60f, bent.directions.getValue("arm_left_upper"))
         assertAngle("lower", 60f, bent.directions.getValue("arm_left_lower"))
         assertAngle("not the other arm", 90f, bent.directions.getValue("arm_right_upper"))
-        val all = PuppetSolve.turnWithChildren(Skeleton.TWO_LEGS, standing, "body", 10f)
-        for (b in PuppetSkeletons.table(Skeleton.TWO_LEGS).bones) assertAngle(b.name, b.standing + 10f, all.directions.getValue(b.name))
+        val before = PuppetSolve.angles(two, standing)
+        val all = PuppetSolve.angles(two, PuppetSolve.turnWithChildren(two, standing, "body", 10f))
+        for (b in two.bones) assertAngle(b.name, before.getValue(b.name) + 10f, all.getValue(b.name))
     }
 
     @Test
-    fun clampingBringsAPoseWithinLimits() {
+    fun limitsAreThePuppetsOwnEverywhere() {
         val wrong = standing.with("arm_left_lower", 140f) // the elbow bent backward by 50 degrees
-        assertEquals(listOf("arm_left_lower"), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, wrong))
-        val fixed = PuppetSolve.clampToLimits(Skeleton.TWO_LEGS, wrong)
-        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, fixed))
+        assertEquals(listOf("arm_left_lower"), PuppetSolve.pastLimits(two, wrong))
+        val fixed = PuppetSolve.clampToLimits(two, wrong)
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, fixed))
         assertAngle("straight", 90f, fixed.directions.getValue("arm_left_lower"))
-        assertTrue(PuppetSolve.clampToLimits(Skeleton.TWO_LEGS, standing) === standing)
+        assertTrue(PuppetSolve.clampToLimits(two, standing) === standing)
+        // Review 4: a puppet whose file gives the left elbow less room: clamping, blending and dragging all keep to it.
+        val stiff = two.copy(bones = two.bones.map { if (it.name == "arm_left_lower") it.copy(limit = Limit(-90f, 0f)) else it })
+        val bent = standing.with("arm_left_lower", -30f) // a 120 degree bend: fine for the table, not for this puppet
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, bent))
+        assertEquals(listOf("arm_left_lower"), PuppetSolve.pastLimits(stiff, bent))
+        assertAngle("clamped to its own limit", -90f, PuppetSolve.turns(stiff, PuppetSolve.clampToLimits(stiff, bent)).getValue("arm_left_lower"))
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(stiff, PuppetPlay.blend(stiff, standing, bent, 0.9f)))
+        val shoulder = stiff.bone("arm_left_upper")!!.joint
+        val near = PuppetSolve.reach(stiff, standing, "arm_left_lower", out(shoulder, 30f, 0.2f * reachOf(stiff, "arm_left_upper", "arm_left_lower")))
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(stiff, near))
         val limit = Limit(-150f, 0f)
         assertFalse(limit.allows(10f))
+        assertTrue("exactly at its end", limit.allows(-150.00002f))
         assertEquals("pushed past straight from inside stays straight", 0f, limit.clamp(170f, -10f), 0f)
         assertEquals("pushed past fully bent stays fully bent", -150f, limit.clamp(170f, -140f), 0f)
     }
 
     @Test
     fun aOnePiecePuppetIsPlacedSizedTurnedSquashedAndBounced() {
-        // A flat picture 300 × 500 at (100, 50), one bone from its feet to its top.
         val flat = Puppet(
             "flat", Skeleton.TWO_LEGS, "", 1000, 800,
             listOf(Bone("body", null, PuppetPoint(250f, 550f), PuppetPoint(250f, 50f))),
             listOf(Part("Picture", "parts/Picture.png", PartBox(100, 50, 300, 500), 0, listOf("body"))),
         )
         assertEquals(500f, PuppetSolve.height(flat), 0f)
+        assertEquals(PuppetPoint(250f, 550f), PuppetSolve.anchor(flat))
         assertEquals(flat, (Puppet.fromJson(flat.toJson()) as PuppetRead.Ok).value)
-        // A two-leg move's pose plays on it: the bones it lacks are not used.
         val f = PuppetSolve.solve(flat, standing)
         assertEquals(setOf("body"), f.bones.keys)
         assertNear("as drawn", PuppetPoint(100f, 50f), f.parts.single().map(0f, 0f), 0.01f)
-        // Squashed low and wide, bounced up half its height.
-        val squash = PuppetSolve.solve(flat, standing.copy(placement = PuppetPlace(y = -0.5f, stretch = 0.64f)))
-        val top = squash.parts.single().map(150f, 0f)
-        assertNear("its top comes down to 0.8 of the way, from half a height up", PuppetPoint(250f, 550f - 250f - 0.8f * 500f), top, 0.05f)
-        val side = squash.parts.single().map(0f, 500f)
-        assertNear("its foot widens by 1/0.8", PuppetPoint(250f - 150f / 0.8f, 550f - 250f), side, 0.05f)
+        val squash = PuppetSolve.solve(flat, standing.copy(shift = PoseShift(y = -0.5f, stretch = 0.64f)))
+        assertNear("its top comes down to 0.8, from half a height up", PuppetPoint(250f, 550f - 250f - 0.8f * 500f), squash.parts.single().map(150f, 0f), 0.05f)
+        assertNear("its foot widens by 1/0.8", PuppetPoint(250f - 150f / 0.8f, 550f - 250f), squash.parts.single().map(0f, 500f), 0.05f)
+        // A two-leg move plays on it.
+        val hop = Move("hop", "Hop", Skeleton.TWO_LEGS, listOf(MoveFrame(standing), MoveFrame(standing.copy(shift = PoseShift(y = -0.3f)))))
+        assertEquals(-0.15f, PuppetPlay.poseAt(flat, hop, 200f).shift.y, 1e-4f)
     }
 
     @Test
-    fun aSkinFollowsTheBonesNearIt() {
-        val bones = two.bones
+    fun aSkinFollowsTheBonesNearItWithWeightsWorkedOutOnce() {
         val box = PartBox(0, 0, 2400, 1600)
-        val pic = two.copy(parts = listOf(Part("Picture", "parts/Picture.png", box, 0, bones.map { it.name }, skin = true)))
+        val pic = two.copy(parts = listOf(Part("Picture", "parts/Picture.png", box, 0, two.bones.map { it.name }, skin = true)))
         assertEquals(pic, (Puppet.fromJson(pic.toJson()) as PuppetRead.Ok).value)
-        val drawn = PuppetSolve.solve(pic, PuppetSolve.drawnPose(pic)).parts.single()
-        assertTrue(drawn is PartDraw.Bent)
+        val drawn = PuppetSolve.solve(pic, Pose()).parts.single()
+        assertTrue(drawn is PartDraw.Skin)
         for (p in listOf(PuppetPoint(10f, 20f), PuppetPoint(1200f, 800f), two.bone("arm_left_lower")!!.tip)) assertNear("as drawn", p, drawn.map(p.x, p.y), 0.05f)
-        val raised = PuppetSolve.drawnPose(pic).with("arm_left_upper", -20f).with("arm_left_lower", -20f)
+        val raised = Pose().with("arm_left_upper", -20f).with("arm_left_lower", -20f)
         val f = PuppetSolve.solve(pic, raised)
+        val skin = f.parts.single()
         val hand = two.bone("arm_left_lower")!!.tip
-        assertNear("the hand follows its bone", f.bones.getValue("arm_left_lower").tip, f.parts.single().map(hand.x, hand.y), 1f)
+        assertNear("the hand follows its bone", f.bones.getValue("arm_left_lower").tip, skin.map(hand.x, hand.y), 1f)
         val belly = PuppetPoint(1200f, two.bone("body")!!.joint.y - 40f)
-        assertNear("the belly stays", belly, f.parts.single().map(belly.x, belly.y), 1f)
+        assertNear("the belly stays", belly, skin.map(belly.x, belly.y), 1f)
+        // Its mesh: the same points as map, and the same again next frame (from the kept weights).
+        val grid = skin.mesh(40, 40)
+        assertEquals(41 * 41 * 2, grid.size)
+        val k = (20 * 41 + 13) * 2
+        assertNear("a mesh point", skin.map(2400f * 13 / 40f, 1600f * 20 / 40f), PuppetPoint(grid[k], grid[k + 1]), 0.01f)
+        assertTrue(grid.contentEquals(PuppetSolve.solve(pic, raised).parts.single().mesh(40, 40)))
     }
 
     @Test
     fun fallOverAndAKarateKickAreAllowed() {
-        // Lying on its side: the whole character turned.
-        val fallen = standing.copy(placement = PuppetPlace(turn = 90f, y = 0.3f))
-        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, fallen))
+        val fallen = standing.copy(shift = PoseShift(turn = 90f))
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, fallen))
         assertAngle("the body lies flat", 0f, PuppetSolve.bonePlaces(two, fallen).getValue("body").angle)
-        // Or falling by the body itself, every limb following.
-        val tipped = PuppetSolve.turnWithChildren(Skeleton.TWO_LEGS, standing, "body", -90f)
-        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, tipped))
+        val tipped = PuppetSolve.turnWithChildren(two, standing, "body", -90f)
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, tipped))
         // A kick: leaning away, the left leg straight out and well above level.
-        val kick = standing.with("body", -100f).with("leg_left_upper", -45f).with("leg_left_lower", -45f).with("arm_right_upper", 170f).with("arm_right_lower", 170f)
-        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, kick))
-        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(Skeleton.TWO_LEGS, PuppetSolve.mirror(Skeleton.TWO_LEGS, kick)))
-        // And a dragged foot gets there too.
+        val kick = standing.with("body", -10f).with("leg_left_upper", -45f).with("leg_left_lower", -45f).with("arm_right_upper", 170f).with("arm_right_lower", 170f)
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, kick))
+        assertAngle("the leg points well above level", -55f, PuppetSolve.angles(two, kick).getValue("leg_left_upper"))
+        assertEquals(emptyList<String>(), PuppetSolve.pastLimits(two, PuppetSolve.mirror(Skeleton.TWO_LEGS, kick)))
         val hip = two.bone("leg_left_upper")!!.joint
-        val r = reachOf(two, "leg_left_upper", "leg_left_lower")
-        val target = out(hip, -40f, 1.5f * r)
-        val pose = PuppetSolve.reach(two, standing, "leg_left_lower", target)
+        val pose = PuppetSolve.reach(two, standing, "leg_left_lower", out(hip, -40f, 1.5f * reachOf(two, "leg_left_upper", "leg_left_lower")))
         assertAngle("kicked high", -40f, pose.directions.getValue("leg_left_upper"), 0.1f)
     }
 }

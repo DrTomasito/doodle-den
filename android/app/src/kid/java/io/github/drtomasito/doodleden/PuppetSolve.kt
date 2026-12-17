@@ -105,6 +105,8 @@ data class PuppetMatrix(val a: Float, val b: Float, val c: Float, val d: Float, 
 
         fun scale(k: Float) = PuppetMatrix(k, 0f, 0f, k, 0f, 0f)
 
+        fun scale(x: Float, y: Float) = PuppetMatrix(x, 0f, 0f, y, 0f, 0f)
+
         /** Left and right swapped about x = 0. */
         val FLIP_X = PuppetMatrix(-1f, 0f, 0f, 1f, 0f, 0f)
 
@@ -181,8 +183,14 @@ object PuppetSolve {
     /**
      * The character's height in canvas pixels: from its lowest to its highest bone end when it
      * just stands (so the same however he drew the arms). Distances in poses are in these units.
+     * A puppet of one bone (one piece) is as tall as its pictures.
      */
     fun height(puppet: Puppet): Float {
+        if (puppet.bones.size < 2 && puppet.parts.isNotEmpty()) {
+            val top = puppet.parts.minOf { it.box.top }
+            val bottom = puppet.parts.maxOf { it.box.top + it.box.height }
+            return (bottom - top).toFloat().coerceAtLeast(1f)
+        }
         val space = poseSpace(puppet, PuppetSkeletons.standingPose(puppet.skeleton))
         var top = Float.MAX_VALUE
         var bottom = -Float.MAX_VALUE
@@ -202,11 +210,12 @@ object PuppetSolve {
         return own.then(page)
     }
 
-    /** Flip, size and turn of [p] about [a] (no move). */
+    /** Flip, squash, size and turn of [p] about [a] (no move). */
     private fun around(a: PuppetPoint, p: PuppetPlace): PuppetMatrix {
         var m = PuppetMatrix.translate(-a.x, -a.y)
         if (p.flipped) m = m.then(PuppetMatrix.FLIP_X)
-        m = m.then(PuppetMatrix.scale(p.size)).then(PuppetMatrix.rotate(p.turn))
+        val s = if (p.stretch > 0f && p.stretch.isFinite()) kotlin.math.sqrt(p.stretch) else 1f
+        m = m.then(PuppetMatrix.scale(p.size / s, p.size * s)).then(PuppetMatrix.rotate(p.turn))
         return m.then(PuppetMatrix.translate(a.x, a.y))
     }
 
@@ -282,6 +291,7 @@ object PuppetSolve {
         val toCanvas = PuppetMatrix.translate(part.box.left.toFloat(), part.box.top.toFloat())
         if (chain.isEmpty()) return PartDraw.Rigid(part, toCanvas.then(page))
         if (chain.size == 1) return PartDraw.Rigid(part, toCanvas.then(chain[0].matrix).then(page))
+        if (part.skin) return skin(part, chain, page)
         val left = part.box.left.toFloat()
         val top = part.box.top.toFloat()
         // For each joint after the first: the turn from the bone before, the line across which the
@@ -315,6 +325,41 @@ object PuppetSolve {
             }
             page.map(q)
         }
+    }
+
+    /**
+     * A skin: each point of the picture follows every bone, weighted by nearness to the bone as
+     * drawn (1 / (distance + 1)^4, then shared out to make 1: the idea of Rigby2D's autoWeights,
+     * research/rigby2d/src/core/meshgeom.js), so it moves with the bones near it.
+     */
+    private fun skin(part: Part, chain: List<Posed>, page: PuppetMatrix): PartDraw {
+        val left = part.box.left.toFloat()
+        val top = part.box.top.toFloat()
+        return PartDraw.Bent(part) { x, y ->
+            val p = PuppetPoint(left + x, top + y)
+            var total = 0f
+            var sx = 0f
+            var sy = 0f
+            for (b in chain) {
+                val d = distanceToSegment(p, b.rest.joint, b.rest.tip) + 1f
+                val d2 = d * d
+                val w = 1f / (d2 * d2)
+                val q = b.carry(p)
+                sx += w * q.x
+                sy += w * q.y
+                total += w
+            }
+            page.map(if (total > 0f) PuppetPoint(sx / total, sy / total) else p)
+        }
+    }
+
+    /** How far [p] is from the segment [a]–[b]. */
+    fun distanceToSegment(p: PuppetPoint, a: PuppetPoint, b: PuppetPoint): Float {
+        val ab = b - a
+        val len2 = ab.x * ab.x + ab.y * ab.y
+        if (len2 <= 0f) return p.distanceTo(a)
+        val t = (((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2).coerceIn(0f, 1f)
+        return p.distanceTo(a + ab * t)
     }
 
     // ---- dragging a handle ----

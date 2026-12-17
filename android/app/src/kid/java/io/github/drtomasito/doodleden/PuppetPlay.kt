@@ -61,6 +61,7 @@ object PuppetPlay {
             x = pa.x + (pb.x - pa.x) * amount,
             y = pa.y + (pb.y - pa.y) * amount,
             size = (pa.size + (pb.size - pa.size) * amount).coerceAtLeast(0.01f),
+            stretch = (pa.stretch + (pb.stretch - pa.stretch) * amount).coerceAtLeast(0.05f),
             turn = PuppetMath.lerpAngle(pa.turn, pb.turn, amount),
             flipped = if (amount < 0.5f) pa.flipped else pb.flipped,
         )

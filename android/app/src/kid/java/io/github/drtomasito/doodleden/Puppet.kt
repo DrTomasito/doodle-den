@@ -102,6 +102,9 @@ data class PartBox(val left: Int, val top: Int, val width: Int, val height: Int)
  * - [order]: its place in the stacking order, 0 at the bottom.
  * - [bones]: one bone carries it stiffly; two or three (an arm, a leg, a tail, root first) bend it.
  * - [face]: for a face, which one it is.
+ * - [skin]: one picture following many bones at once (a character made from one flat picture):
+ *   each point of it follows the bones near it, nearer bones more. Then [bones] are all the bones
+ *   it follows, in any order, and [layer] is any name (e.g. "Picture").
  */
 data class Part(
     val layer: String,
@@ -110,11 +113,12 @@ data class Part(
     val order: Int,
     val bones: List<String>,
     val face: CharacterPart? = null,
+    val skin: Boolean = false,
 ) {
     /** The character part it is (the number after a piece's name ignored), or null. */
     val characterPart: CharacterPart? get() = PuppetSkeletons.basePart(layer)
 
-    /** Whether it bends along two or more bones, rather than turning stiffly with one. */
+    /** Whether it bends along two or more bones (or follows them as a skin), rather than turning stiffly with one. */
     val bends: Boolean get() = bones.size >= 2
 }
 
@@ -122,6 +126,11 @@ data class Part(
  * A rigged character. [skeleton] is Character mode's; [drawing] the drawing's folder it came from;
  * [width] × [height] that drawing's canvas; [handPlaced] the bones whose joint he placed by hand
  * (kept when the puppet is made again).
+ *
+ * Its [bones] may be any of its skeleton's, not all: a character made from one flat picture can be
+ * "one piece" (only `body`, carrying one part: it is still placed, sized, turned, flipped, squashed
+ * and bounced by a pose's placement), or have a skeleton's bones laid over one picture as a [Part]
+ * with `skin`. A pose's directions for bones it lacks are simply not used.
  */
 data class Puppet(
     val id: String,
@@ -154,10 +163,19 @@ data class Puppet(
 /**
  * Where a whole character is and how it stands. In a [Pose] it is relative to where the character
  * stands: [x] and [y] in character heights (y down), [size] a multiple (1 as drawn), [turn] degrees
- * clockwise, [flipped] facing the other way. On a stage or in a movie ([Actor]) [x] and [y] are
- * page pixels where the puppet's anchor (its root joint as drawn) goes.
+ * clockwise (90 lies it on its side: Fall over), [flipped] facing the other way, and [stretch] its
+ * squash and stretch along its own up (1 as drawn; 1.2 taller and thinner, 0.8 squashed lower and
+ * wider; the area stays the same). On a stage or in a movie ([Actor]) [x] and [y] are page pixels
+ * where the puppet's anchor (its root joint as drawn) goes.
  */
-data class PuppetPlace(val x: Float = 0f, val y: Float = 0f, val size: Float = 1f, val turn: Float = 0f, val flipped: Boolean = false) {
+data class PuppetPlace(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val size: Float = 1f,
+    val turn: Float = 0f,
+    val flipped: Boolean = false,
+    val stretch: Float = 1f,
+) {
     companion object {
         /** Where it stands, unchanged. */
         val HOME = PuppetPlace()
@@ -316,10 +334,12 @@ internal object PuppetFiles {
 
     fun placementJs(p: PuppetPlace): Js = Js.obj(
         "x" to Js.num(p.x), "y" to Js.num(p.y), "size" to Js.num(p.size), "turn" to Js.num(p.turn), "flipped" to Js.Bool(p.flipped),
+        "stretch" to if (p.stretch == 1f) null else Js.num(p.stretch),
     )
 
     fun placementOf(f: JsFields): PuppetPlace = PuppetPlace(
         x = f.float("x", 0f), y = f.float("y", 0f), size = f.float("size", 1f), turn = f.float("turn", 0f), flipped = f.bool("flipped", false),
+        stretch = f.float("stretch", 1f).takeIf { it > 0f } ?: 1f,
     )
 
     fun poseJs(p: Pose): Js = Js.obj(
@@ -371,6 +391,7 @@ internal object PuppetFiles {
                     "order" to Js.num(part.order),
                     "bones" to Js.Arr(part.bones.map { Js.Str(it) }),
                     "face" to part.face?.let { Js.Str(it.layerName) },
+                    "skin" to if (part.skin) Js.Bool(true) else null,
                 )
             },
         ),
@@ -404,6 +425,7 @@ internal object PuppetFiles {
                 order = p.int("order", PuppetSkeletons.stackPlace(skeleton, layer) ?: i),
                 bones = if (p.given("bones")) p.list("bones").mapIndexed { k, s -> JsFields.strOf(s, "parts[$i].bones[$k]") } else PuppetSkeletons.bonesFor(skeleton, layer),
                 face = face,
+                skin = p.bool("skin", false),
             )
         }
         return Puppet(

@@ -67,13 +67,18 @@ private val GuideChosen = Kid.Accent
 
 /** New character tapped: the skeleton tiles, over the home screen (nothing otherwise). */
 @Composable
-internal fun CharacterPicker(character: KidCharacter) {
+internal fun CharacterPicker(
+    character: KidCharacter,
+    canvasSize: (Int, Int) -> Pair<Int, Int> = { w, h -> SettingsRules.canvasSize(w, h, landscapeOnly = false) }, // P5
+) {
     if (!character.picking) return
     val root = LocalView.current.rootView
     SkeletonTiles(
         onPick = { skeleton ->
-            // a canvas the size of the screen, lying down, as a new drawing has
-            character.start(skeleton, maxOf(root.width, root.height).coerceAtLeast(1), minOf(root.width, root.height).coerceAtLeast(1))
+            // a canvas the size of the screen, as a new drawing has (P5: lying down or standing up as
+            // the tablet is held; the guide's square fits either way)
+            val (w, h) = canvasSize(root.width, root.height)
+            character.start(skeleton, w, h)
         },
         onClose = character::cancelPick,
     )

@@ -104,7 +104,7 @@ internal fun KidDrawing(engine: KidEngine) {
             TopBar(engine, trays, onTrays = { trays = !trays }, modifier = Modifier.onGloballyPositioned { topBar = windowBox(it) }, history = history, onHistory = { history = !history }) // M6: history
             Spacer(Modifier.height(10.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (trays) BrushRail(engine, onMore = { moreBrushes = true }, modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { rail = windowBox(it) })
+                if (trays) BrushRail(engine, onMore = if (engine.settings.shows(DrawingControl.MORE_BRUSHES)) ({ moreBrushes = true }) else null, modifier = Modifier.align(Alignment.CenterStart).onGloballyPositioned { rail = windowBox(it) }) // P5: More as the settings say
                 // M2: a coloring picture's layers (nothing on a drawing), kept clear of like the rail
                 if (trays && !upright) ColoringBar(engine.coloring, Modifier.align(Alignment.CenterEnd).onGloballyPositioned { coloringBar = windowBox(it) })
                 if (trays && !upright) ComicBar(engine.comic, Modifier.align(Alignment.CenterEnd).onGloballyPositioned { comicBar = windowBox(it) }) // M11
@@ -204,20 +204,20 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KidToolButton("Undo", KidGlyph.UNDO, enabled = engine.canUndo, width = stepWidth, onClick = engine::undo) // M6: width
                     KidToolButton("Redo", KidGlyph.REDO, enabled = engine.canRedo, width = stepWidth, onClick = engine::redo) // M6: width
-                    if (engine.history.offered) HistoryButton(engine.history.canOpen, open = history, width = stepWidth, onClick = onHistory) // M6
+                    if (engine.history.offered && engine.settings.shows(DrawingControl.HISTORY)) HistoryButton(engine.history.canOpen, open = history, width = stepWidth, onClick = onHistory) // M6; P5: as the settings say
                 }
             }
-            if (trays && !sizeBelow) sizePanel(Modifier.weight(1f, fill = false).width(SLIDER_MOST)) // M6: else below
+            if (trays && !sizeBelow && engine.settings.shows(DrawingControl.SIZE)) sizePanel(Modifier.weight(1f, fill = false).width(SLIDER_MOST)) // M6: else below; P5: as the settings say
         }
         // stay inside on an ordinary drawing: strokes keep between the lines of the whole picture
-        if (trays && ColoringRules.drawingStayInsideOffered(engine.coloring.picture != null, engine.flip.isFlipBook)) {
+        if (trays && ColoringRules.drawingStayInsideOffered(engine.coloring.picture != null, engine.flip.isFlipBook) && engine.settings.shows(DrawingControl.STAY_INSIDE)) { // P5
             KidPanel {
                 ColoringButton("Stay inside", selected = engine.coloring.drawingStayInside, width = 112.dp, height = 76.dp, onClick = engine.coloring::toggleDrawingStayInside) { ink ->
                     drawStayInside(ink, rgbColor(engine.color))
                 }
             }
         }
-        if (trays) {
+        if (trays && engine.settings.shows(DrawingControl.SAVE_PHOTOS)) { // P5
             KidPanel {
                 KidWideButton(
                     when {
@@ -235,11 +235,11 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
                 )
             }
         }
-        KidPanel {
+        if (engine.settings.shows(DrawingControl.HIDE) || !trays) KidPanel { // P5: Show always shows while hidden
             TraysButton(trays, onTrays)
         }
     }
-    if (trays && sizeBelow) sizePanel(Modifier.width(SLIDER_MOST)) // M6: the size on its own row
+    if (trays && sizeBelow && engine.settings.shows(DrawingControl.SIZE)) sizePanel(Modifier.width(SLIDER_MOST)) // M6: the size on its own row; P5
     } // M6
 }
 
@@ -251,7 +251,7 @@ internal fun TraysButton(trays: Boolean, onClick: () -> Unit) {
 
 /** The brushes, then More (the special brushes), then the eraser, top to bottom (polish: fitted to the height, KidRail.kt). */
 @Composable
-private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier) {
+private fun BrushRail(engine: KidEngine, onMore: (() -> Unit)?, modifier: Modifier) { // P5: no More when [onMore] is null
     val paint = rgbColor(engine.color)
     val current = engine.currentBrushId
     val brushes = engine.railBrushes.map { (brush, info) ->
@@ -259,8 +259,8 @@ private fun BrushRail(engine: KidEngine, onMore: () -> Unit, modifier: Modifier)
     }
     // More keeps its own name and picture (polish), filled while one of the tray's brushes paints
     val trayPainting = current != null && KidBrushes.inTray(current)
-    val more = RailButton("More", KidGlyph.MORE_BRUSHES, paint, selected = trayPainting, onClick = onMore)
-    KidRail(brushes + more, RailButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, onClick = engine::erase), modifier)
+    val more = onMore?.let { RailButton("More", KidGlyph.MORE_BRUSHES, paint, selected = trayPainting, onClick = it) } // P5
+    KidRail(brushes + listOfNotNull(more), RailButton("Eraser", KidGlyph.ERASER, selected = engine.erasing, onClick = engine::erase), modifier)
 }
 
 /** The colours along the bottom: one row on a wide screen, two on a narrow one. */
@@ -282,6 +282,8 @@ private fun BottomColors(engine: KidEngine, onMore: () -> Unit) {
                 onMore = onMore,
                 swatch = swatch,
                 oneRow = oneRow,
+                showRecent = engine.settings.shows(DrawingControl.RECENT_COLORS), // P5
+                showMore = engine.settings.shows(DrawingControl.MORE_COLORS), // P5
             )
         }
         } // M8

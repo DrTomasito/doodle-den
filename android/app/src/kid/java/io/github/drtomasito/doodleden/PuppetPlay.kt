@@ -5,12 +5,17 @@ import kotlin.math.floor
 
 // Animation A1: playing. Gliding between two poses, a move at a time (frames and their lengths;
 // Loop, Ping-Pong, once), a queue of moves (motion cards) blending one into the next, lengths, and
-// poses at a steady number of pictures a second for saving a video. Times are milliseconds.
+// poses at a steady number of pictures a second for saving a video. Times are milliseconds. Every
+// function takes the puppet it plays on: its own limits keep each bone where it may go.
 //
 // Smooth works as in the flip book: Off holds each frame and snaps to the next; A little eases
 // from each frame into the next; A lot eases and overshoots a little, then settles. A frame's time
 // is the glide from it into the next frame, so a looping move's last frame glides into its first
 // (no jump at the seam) and a move played once holds its last frame.
+//
+// Gliding works on each bone's turn against its parent (PuppetSolve.turns), so what hangs from a
+// bone turns with it; a bone with a limit glides through the turns it is allowed (an elbow from
+// straight to bent goes through bent, never round the back), the rest the short way round.
 //
 // Ideas (not code) from research/ (permissive): Bone-2D's close-the-loop, Ping-Pong and overshoot
 // timing (loops.ts, playback.ts, tween.ts) and Rigby2D's queue of blended motions (state.rs).
@@ -38,41 +43,59 @@ object PuppetPlay {
         }
     }
 
-    /**
-     * [amount] of the way from pose [a] to pose [b]: each direction the short way round, the
-     * placement's move and size in a straight line and its turn the short way, the flip and the
-     * face changing halfway. A bone only one pose names takes [skeleton]'s standing way in the
-     * other. With [skeleton], every bone is kept within its limit (an overshoot never bends an
-     * elbow backward).
-     */
-    fun blend(a: Pose, b: Pose, amount: Float, skeleton: Skeleton? = null): Pose {
-        if (amount == 0f && skeleton == null) return a
-        val names = LinkedHashSet<String>().apply { addAll(a.directions.keys); addAll(b.directions.keys) }
-        val dirs = LinkedHashMap<String, Float>()
-        for (n in names) {
-            val fallback = skeleton?.let { PuppetSkeletons.standingAngle(it, n) }
-            val from = a.directions[n] ?: fallback ?: b.directions.getValue(n)
-            val to = b.directions[n] ?: fallback ?: a.directions.getValue(n)
-            dirs[n] = PuppetMath.normalize(PuppetMath.lerpAngle(from, to, amount))
+    /** Where [turn] lies along [limit]'s allowed range, 0 at its start (brought inside first). */
+    private fun along(limit: Limit, turn: Float): Float {
+        val span = limit.to - limit.from
+        val d = PuppetMath.wrap360(limit.clamp(turn) - limit.from)
+        return when {
+            d <= span -> d
+            d > 180f + span / 2f -> 0f
+            else -> span
         }
-        val pa = a.placement
-        val pb = b.placement
-        val placement = PuppetPlace(
-            x = pa.x + (pb.x - pa.x) * amount,
-            y = pa.y + (pb.y - pa.y) * amount,
-            size = (pa.size + (pb.size - pa.size) * amount).coerceAtLeast(0.01f),
-            stretch = (pa.stretch + (pb.stretch - pa.stretch) * amount).coerceAtLeast(0.05f),
-            turn = PuppetMath.lerpAngle(pa.turn, pb.turn, amount),
-            flipped = if (amount < 0.5f) pa.flipped else pb.flipped,
+    }
+
+    /**
+     * [amount] of the way from pose [a] to pose [b] on [puppet] (above 1 overshoots): each bone's
+     * turn against its parent glides through what its limit allows (unlimited ones the short way
+     * round), and stays within it; the shift's move, size and squash in a straight line and its
+     * turn the short way; the flip and the face change halfway. Every bone is named in the pose
+     * returned.
+     */
+    fun blend(puppet: Puppet, a: Pose, b: Pose, amount: Float): Pose {
+        val rig = Rig(puppet)
+        val ta = PuppetSolve.turnsOf(rig, PuppetSolve.worlds(rig, a))
+        val tb = PuppetSolve.turnsOf(rig, PuppetSolve.worlds(rig, b))
+        val t = LinkedHashMap<String, Float>()
+        for (bone in rig.order) {
+            val x = ta.getValue(bone.name)
+            val y = tb.getValue(bone.name)
+            val limit = bone.limit.takeIf { rig.parent[bone.name] != null }
+            t[bone.name] = if (limit == null) {
+                PuppetMath.normalize(PuppetMath.lerpAngle(x, y, amount))
+            } else {
+                val ux = along(limit, x)
+                val uy = along(limit, y)
+                limit.from + (ux + (uy - ux) * amount).coerceIn(0f, limit.to - limit.from)
+            }
+        }
+        val sa = a.shift
+        val sb = b.shift
+        val shift = PoseShift(
+            x = sa.x + (sb.x - sa.x) * amount,
+            y = sa.y + (sb.y - sa.y) * amount,
+            size = (sa.size + (sb.size - sa.size) * amount).coerceAtLeast(0.01f),
+            turn = PuppetMath.lerpAngle(sa.turn, sb.turn, amount),
+            flipped = if (amount < 0.5f) sa.flipped else sb.flipped,
+            stretch = (sa.stretch + (sb.stretch - sa.stretch) * amount).coerceAtLeast(0.05f),
         )
-        val pose = Pose(dirs, placement, if (amount < 0.5f) a.face else b.face)
-        return if (skeleton == null) pose else PuppetSolve.clampToLimits(skeleton, pose)
+        val base = Pose(shift = shift, face = if (amount < 0.5f) a.face else b.face)
+        return PuppetSolve.poseFrom(rig, PuppetSolve.worldsFromTurns(rig, t), base)
     }
 
     /** Switching moves while playing: [elapsed] ms after the switch, from the pose showing then ([from]) into the new move's pose ([to]). */
-    fun crossfade(from: Pose, to: Pose, elapsed: Float, skeleton: Skeleton? = null, blendMillis: Int = BLEND_MILLIS): Pose {
+    fun crossfade(puppet: Puppet, from: Pose, to: Pose, elapsed: Float, blendMillis: Int = BLEND_MILLIS): Pose {
         if (blendMillis <= 0 || elapsed >= blendMillis) return to
-        return blend(from, to, PuppetMath.smoothstep(0f, 1f, elapsed / blendMillis), skeleton)
+        return blend(puppet, from, to, PuppetMath.smoothstep(0f, 1f, elapsed / blendMillis))
     }
 
     // ---- a move ----
@@ -98,22 +121,22 @@ object PuppetPlay {
         return round.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    /** The pose [move] ends on: once, its last frame; Loop and Ping-Pong come back to the first. */
-    fun endPose(move: Move): Pose {
+    /** The pose [move] ends on, on [puppet]: once, its last frame; Loop and Ping-Pong come back to the first. As drawn if it has no frames. */
+    fun endPose(puppet: Puppet, move: Move): Pose {
         val f = move.frames
-        if (f.isEmpty()) return PuppetSkeletons.standingPose(move.skeleton)
+        if (f.isEmpty()) return PuppetSolve.drawnPose(puppet)
         val last = if (move.end == SmoothEnd.ONCE) f.last() else f.first()
-        return PuppetSolve.clampToLimits(move.skeleton, last.pose)
+        return blend(puppet, last.pose, last.pose, 0f)
     }
 
-    /** The pose of [move] [atMillis] after it starts, played [times] times ([FOREVER]: round and round). After the end, [endPose]. */
-    fun poseAt(move: Move, atMillis: Float, times: Int = 1): Pose {
+    /** The pose of [move] on [puppet] [atMillis] after it starts, played [times] times ([FOREVER]: round and round). After the end, [endPose]. */
+    fun poseAt(puppet: Puppet, move: Move, atMillis: Float, times: Int = 1): Pose {
         val order = visits(move)
         val round = roundLength(move)
-        if (order.isEmpty() || round <= 0) return PuppetSkeletons.standingPose(move.skeleton)
-        val t = atMillis.coerceAtLeast(0f)
+        if (order.isEmpty() || round <= 0) return PuppetSolve.drawnPose(puppet)
+        val t = if (atMillis.isFinite()) atMillis.coerceAtLeast(0f) else 0f
         val forever = times <= FOREVER
-        if (!forever && t >= round.toFloat() * times) return endPose(move)
+        if (!forever && t >= round.toFloat() * times) return endPose(puppet, move)
         val lap = floor(t / round).toInt()
         var local = t - lap.toFloat() * round
         if (local >= round) local = round - 0.001f
@@ -133,18 +156,19 @@ object PuppetPlay {
         }
         val amount = if (next == null) 0f else ease(move.smooth, (local - start) / frame.length)
         val to = next?.let { move.frames[it].pose } ?: frame.pose
-        return blend(frame.pose, to, amount, move.skeleton)
+        return blend(puppet, frame.pose, to, amount)
     }
 
     /**
-     * [move] played [times] times as pictures [fps] a second, each the pose at its moment
-     * (picture i at i / fps seconds). A looping or Ping-Pong move leaves out the moment it ends
-     * (it is its first picture again, so the video can loop); a move played once ends on its
+     * [move] on [puppet] played [times] times as pictures [fps] a second, each the pose at its
+     * moment (picture i at i / fps seconds). A looping or Ping-Pong move leaves out the moment it
+     * ends (it is its first picture again, so the video can loop); a move played once ends on its
      * last pose.
      */
-    fun pictures(move: Move, fps: Int, times: Int = 1): List<Pose> {
-        val total = length(move, times.coerceAtLeast(1)).toFloat()
-        return sample(total, fps, move.end == SmoothEnd.ONCE) { poseAt(move, it, times.coerceAtLeast(1)) }
+    fun pictures(puppet: Puppet, move: Move, fps: Int, times: Int = 1): List<Pose> {
+        val n = times.coerceAtLeast(1)
+        val total = length(move, n).toFloat()
+        return sample(total, fps, move.end == SmoothEnd.ONCE) { poseAt(puppet, move, it, n) }
     }
 
     internal fun sample(total: Float, fps: Int, withEnd: Boolean, at: (Float) -> Pose): List<Pose> {
@@ -161,18 +185,20 @@ object PuppetPlay {
 data class QueuedMove(val move: Move, val times: Int = 1)
 
 /**
- * A row of motion cards played one after another (this move twice, then that one). Each move
- * starts from its own first frame, blending in from where the one before ended over
- * [blendMillis]; the blends take no extra time.
+ * A row of motion cards played on [puppet] one after another (this move twice, then that one).
+ * Each move starts from its own first frame, blending in from where the one before ended over
+ * [blendMillis] (or the whole card, if it is shorter); the blends take no extra time. If it
+ * [loops] (a movie that loops), after the last card it starts again, the first card blending in
+ * from where the last ended; it is then never over.
  */
-class MoveQueue(cards: List<QueuedMove>, val blendMillis: Int = PuppetPlay.BLEND_MILLIS) {
+class MoveQueue(val puppet: Puppet, cards: List<QueuedMove>, val blendMillis: Int = PuppetPlay.BLEND_MILLIS, val loops: Boolean = false) {
     /** The cards that play (a move with no frames never does). */
     val cards: List<QueuedMove> = cards.filter { it.move.frames.isNotEmpty() }.map { it.copy(times = it.times.coerceAtLeast(1)) }
 
     private val starts: IntArray
     private val lengths: IntArray
 
-    /** How long the whole row takes (ms). */
+    /** How long the whole row takes once (ms). */
     val length: Int
 
     init {
@@ -186,33 +212,48 @@ class MoveQueue(cards: List<QueuedMove>, val blendMillis: Int = PuppetPlay.BLEND
         length = s.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    /** When card [index] starts (ms). */
+    /** When card [index] starts (ms, in the first round). */
     fun startOf(index: Int): Int = starts[index]
 
-    /** Whether the row has finished [atMillis] after it started. */
-    fun isOver(atMillis: Float): Boolean = atMillis >= length
+    /** Whether the row has finished [atMillis] after it started (never, if it loops and has cards). */
+    fun isOver(atMillis: Float): Boolean = if (loops && length > 0) false else atMillis >= length
+
+    /** Where in a round [atMillis] is, and which round. */
+    private fun inRound(atMillis: Float): Pair<Float, Int> {
+        val t = if (atMillis.isFinite()) atMillis.coerceAtLeast(0f) else 0f
+        if (!loops || length <= 0) return t to 0
+        val lap = floor(t / length).toInt()
+        return (t - lap.toFloat() * length).coerceIn(0f, length - 0.001f) to lap
+    }
 
     /** Which card plays [atMillis] after the start, or -1 once it is over (or empty). */
     fun cardAt(atMillis: Float): Int {
         if (cards.isEmpty() || isOver(atMillis)) return -1
+        val (t, _) = inRound(atMillis)
         var k = 0
-        while (k < cards.size - 1 && atMillis >= starts[k + 1]) k++
+        while (k < cards.size - 1 && t >= starts[k + 1]) k++
         return k
     }
 
-    /** The pose [atMillis] after the start; after the end, the last card's end pose; empty, a plain pose. */
+    /** The pose [atMillis] after the start; after the end, the last card's end pose; empty, as drawn. */
     fun poseAt(atMillis: Float): Pose {
-        if (cards.isEmpty()) return Pose()
+        if (cards.isEmpty()) return PuppetSolve.drawnPose(puppet)
         val k = cardAt(atMillis)
-        if (k < 0) return PuppetPlay.endPose(cards.last().move)
+        if (k < 0) return PuppetPlay.endPose(puppet, cards.last().move)
+        val (t, lap) = inRound(atMillis)
         val card = cards[k]
-        val local = atMillis.coerceAtLeast(0f) - starts[k]
-        val pose = PuppetPlay.poseAt(card.move, local, card.times)
-        if (k == 0 || local >= blendMillis) return pose
-        val before = PuppetPlay.endPose(cards[k - 1].move)
-        return PuppetPlay.crossfade(before, pose, local, card.move.skeleton, blendMillis)
+        val local = t - starts[k]
+        val pose = PuppetPlay.poseAt(puppet, card.move, local, card.times)
+        val blend = minOf(blendMillis, lengths[k])
+        if (local >= blend) return pose
+        val before = when {
+            k > 0 -> cards[k - 1].move
+            loops && lap > 0 -> cards.last().move
+            else -> return pose
+        }
+        return PuppetPlay.crossfade(puppet, PuppetPlay.endPose(puppet, before), pose, local, blend)
     }
 
-    /** The row as pictures [fps] a second, ending on its last pose. */
-    fun pictures(fps: Int): List<Pose> = if (cards.isEmpty()) emptyList() else PuppetPlay.sample(length.toFloat(), fps, true) { poseAt(it) }
+    /** The row as pictures [fps] a second: ending on its last pose, or (if it loops) leaving out the end, which is its start again. */
+    fun pictures(fps: Int): List<Pose> = if (cards.isEmpty()) emptyList() else PuppetPlay.sample(length.toFloat(), fps, !loops) { poseAt(it) }
 }

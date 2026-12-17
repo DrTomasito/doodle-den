@@ -9,8 +9,10 @@ import kotlin.math.floor
 // near one (the character's left, nearer you) and "2" the far one.
 //
 // Angles follow Puppet.kt: degrees, 0 right, 90 down (clockwise on screen). Each bone has:
-// - standing: the way it points when the character just stands (the standing pose);
-// - limit: how far it may turn against its parent (its direction minus its parent's);
+// - limb: whether it is an arm or leg bone. A pose gives a limb the way it points on the page; any
+//   other bone (body, head, tails, wings) how far it is turned from the way it was drawn;
+// - standing: its number in the standing pose (a limb's direction; 0, as drawn, for the others);
+// - limit: how far it may turn against its parent (Bone.limit says how the turn is measured);
 // - bend: for the lower bone of an arm or leg, which way that elbow or knee bends (+1 clockwise,
 //   -1 anticlockwise, from straight), so a dragged hand bends it the natural way;
 // - joint and tip on Character mode's guide mannequin (CharacterGuide.shapes, a square 0..1), the
@@ -28,6 +30,7 @@ data class BoneSpec(
     val joint: GuidePoint,
     val tip: GuidePoint,
     val bend: Int = 0,
+    val limb: Boolean = false,
 )
 
 /**
@@ -48,10 +51,8 @@ data class SkeletonTable(
     val handles: List<Handle>,
     /** Pairs of bones swapped by a mirror (each pair listed once). */
     val mirrorPairs: List<Pair<String, String>>,
-    /** Whether a mirror also turns every direction left to right (front-view skeletons); side-on ones only swap their legs. */
+    /** Whether a mirror also turns every bone left to right (front-view skeletons); side-on ones only swap their legs. */
     val mirrorTurns: Boolean,
-    /** Bones a mirror leaves pointing as they were (the tail, drawn on one side). */
-    val mirrorKeeps: Set<String> = emptySet(),
 ) {
     fun bone(name: String): BoneSpec? = bones.firstOrNull { it.name == name }
 }
@@ -89,36 +90,39 @@ object PuppetSkeletons {
     /** The point [k] thirds of the way from [a] to [b]. */
     private fun third(a: GuidePoint, b: GuidePoint, k: Int) = GuidePoint(a.x + (b.x - a.x) * k / 3f, a.y + (b.y - a.y) * k / 3f)
 
-    private fun tail(base: GuidePoint, end: GuidePoint, standing: Float, firstLimit: Limit): List<BoneSpec> = listOf(
-        BoneSpec(TAIL_1, BODY, standing, firstLimit, base, third(base, end, 1)),
-        BoneSpec(TAIL_2, TAIL_1, standing, Limit(-60f, 60f), third(base, end, 1), third(base, end, 2)),
-        BoneSpec(TAIL_3, TAIL_2, standing, Limit(-60f, 60f), third(base, end, 2), end),
+    /** A tail of three, swinging 90 degrees either way from how it was drawn, each joint curling 60 either way. */
+    private fun tail(base: GuidePoint, end: GuidePoint): List<BoneSpec> = listOf(
+        BoneSpec(TAIL_1, BODY, 0f, Limit(-90f, 90f), base, third(base, end, 1)),
+        BoneSpec(TAIL_2, TAIL_1, 0f, Limit(-60f, 60f), third(base, end, 1), third(base, end, 2)),
+        BoneSpec(TAIL_3, TAIL_2, 0f, Limit(-60f, 60f), third(base, end, 2), end),
     )
 
     // ---- two legs (and wings, which add two bones): standing facing you ----
 
     private val TWO_LEG_BONES: List<BoneSpec> = listOf(
         // The body turns at the hips and ends at the neck.
-        BoneSpec(BODY, null, -90f, null, g(0.5f, 0.60f), g(0.5f, 0.28f)),
-        BoneSpec(HEAD, BODY, -90f, Limit(-30f, 30f), g(0.5f, 0.28f), g(0.5f, 0.06f)),
+        BoneSpec(BODY, null, 0f, null, g(0.5f, 0.60f), g(0.5f, 0.28f)),
+        // The head turns 30 degrees either way from how it was drawn.
+        BoneSpec(HEAD, BODY, 0f, Limit(-30f, 30f), g(0.5f, 0.28f), g(0.5f, 0.06f)),
         // The left arm is on the right of the picture. Up and out is anticlockwise; nearly all the way up, a little across the chest.
-        BoneSpec(ARM_LEFT_UPPER, BODY, 90f, Limit(5f, 250f), g(0.63f, 0.33f), g(0.695f, 0.45f)),
+        BoneSpec(ARM_LEFT_UPPER, BODY, 90f, Limit(5f, 250f), g(0.63f, 0.33f), g(0.695f, 0.45f), limb = true),
         // Its elbow bends anticlockwise: with the arm out to the side, the hand comes up (a wave).
-        BoneSpec(ARM_LEFT_LOWER, ARM_LEFT_UPPER, 90f, Limit(-150f, 0f), g(0.695f, 0.45f), g(0.76f, 0.57f), bend = -1),
-        BoneSpec(ARM_RIGHT_UPPER, BODY, 90f, Limit(110f, 355f), g(0.37f, 0.33f), g(0.305f, 0.45f)),
-        BoneSpec(ARM_RIGHT_LOWER, ARM_RIGHT_UPPER, 90f, Limit(0f, 150f), g(0.305f, 0.45f), g(0.24f, 0.57f), bend = 1),
+        BoneSpec(ARM_LEFT_LOWER, ARM_LEFT_UPPER, 90f, Limit(-150f, 0f), g(0.695f, 0.45f), g(0.76f, 0.57f), bend = -1, limb = true),
+        BoneSpec(ARM_RIGHT_UPPER, BODY, 90f, Limit(110f, 355f), g(0.37f, 0.33f), g(0.305f, 0.45f), limb = true),
+        BoneSpec(ARM_RIGHT_LOWER, ARM_RIGHT_UPPER, 90f, Limit(0f, 150f), g(0.305f, 0.45f), g(0.24f, 0.57f), bend = 1, limb = true),
         // Legs swing out well past level (a karate kick to the side), a little across. Knees bend
         // the other way from elbows: with the thigh lifted out, the shin hangs down (a march, a squat).
-        BoneSpec(LEG_LEFT_UPPER, BODY, 90f, Limit(35f, 210f), g(0.56f, 0.60f), g(0.575f, 0.76f)),
-        BoneSpec(LEG_LEFT_LOWER, LEG_LEFT_UPPER, 90f, Limit(0f, 150f), g(0.575f, 0.76f), g(0.59f, 0.92f), bend = 1),
-        BoneSpec(LEG_RIGHT_UPPER, BODY, 90f, Limit(150f, 325f), g(0.44f, 0.60f), g(0.425f, 0.76f)),
-        BoneSpec(LEG_RIGHT_LOWER, LEG_RIGHT_UPPER, 90f, Limit(-150f, 0f), g(0.425f, 0.76f), g(0.41f, 0.92f), bend = -1),
-    ) + tail(g(0.58f, 0.58f), g(0.84f, 0.68f), 21f, Limit(21f, 201f))
+        BoneSpec(LEG_LEFT_UPPER, BODY, 90f, Limit(35f, 210f), g(0.56f, 0.60f), g(0.575f, 0.76f), limb = true),
+        BoneSpec(LEG_LEFT_LOWER, LEG_LEFT_UPPER, 90f, Limit(0f, 150f), g(0.575f, 0.76f), g(0.59f, 0.92f), bend = 1, limb = true),
+        BoneSpec(LEG_RIGHT_UPPER, BODY, 90f, Limit(150f, 325f), g(0.44f, 0.60f), g(0.425f, 0.76f), limb = true),
+        BoneSpec(LEG_RIGHT_LOWER, LEG_RIGHT_UPPER, 90f, Limit(-150f, 0f), g(0.425f, 0.76f), g(0.41f, 0.92f), bend = -1, limb = true),
+    ) + tail(g(0.58f, 0.58f), g(0.84f, 0.68f))
 
     private val WING_BONES: List<BoneSpec> = listOf(
-        // Up is anticlockwise for the left wing (on the right of the picture), down clockwise.
-        BoneSpec(WING_LEFT, BODY, -27f, Limit(3f, 133f), g(0.60f, 0.36f), g(0.88f, 0.22f)),
-        BoneSpec(WING_RIGHT, BODY, -153f, Limit(-133f, -3f), g(0.40f, 0.36f), g(0.12f, 0.22f)),
+        // From how they were drawn: up is anticlockwise for the left wing (on the right of the
+        // picture), 60 degrees; down clockwise, 70.
+        BoneSpec(WING_LEFT, BODY, 0f, Limit(-60f, 70f), g(0.60f, 0.36f), g(0.88f, 0.22f)),
+        BoneSpec(WING_RIGHT, BODY, 0f, Limit(-70f, 60f), g(0.40f, 0.36f), g(0.12f, 0.22f)),
     )
 
     // ---- four legs: side on, facing right ----
@@ -127,22 +131,22 @@ object PuppetSkeletons {
         val knee = GuidePoint((top.x + foot.x) / 2f, (top.y + foot.y) / 2f)
         // A leg swings 70 degrees either way; its knee bends clockwise only (the paw goes back, toward the tail).
         return listOf(
-            BoneSpec(upper, BODY, 90f, Limit(20f, 160f), top, knee),
-            BoneSpec(lower, upper, 90f, Limit(0f, 150f), knee, foot, bend = 1),
+            BoneSpec(upper, BODY, 90f, Limit(20f, 160f), top, knee, limb = true),
+            BoneSpec(lower, upper, 90f, Limit(0f, 150f), knee, foot, bend = 1, limb = true),
         )
     }
 
     private val FOUR_LEG_BONES: List<BoneSpec> = listOf(
         // The body turns at its back end (the hips) and points forward to the shoulders.
         BoneSpec(BODY, null, 0f, null, g(0.30f, 0.50f), g(0.66f, 0.50f)),
-        // The head on its neck: up and forward; it looks up 40 degrees and down 35.
-        BoneSpec(HEAD, BODY, -47f, Limit(-87f, -12f), g(0.68f, 0.44f), g(0.868f, 0.236f)),
+        // The head on its neck: from how it was drawn it looks up 40 degrees and down 35.
+        BoneSpec(HEAD, BODY, 0f, Limit(-40f, 35f), g(0.68f, 0.44f), g(0.868f, 0.236f)),
     ) +
         leg(FRONT_LEG_1_UPPER, FRONT_LEG_1_LOWER, g(0.60f, 0.56f), g(0.61f, 0.84f)) +
         leg(FRONT_LEG_2_UPPER, FRONT_LEG_2_LOWER, g(0.68f, 0.56f), g(0.70f, 0.84f)) +
         leg(BACK_LEG_1_UPPER, BACK_LEG_1_LOWER, g(0.30f, 0.56f), g(0.29f, 0.84f)) +
         leg(BACK_LEG_2_UPPER, BACK_LEG_2_LOWER, g(0.38f, 0.56f), g(0.39f, 0.84f)) +
-        tail(g(0.25f, 0.45f), g(0.08f, 0.30f), -139f, Limit(-229f, -49f))
+        tail(g(0.25f, 0.45f), g(0.08f, 0.30f))
 
     // ---- which bones carry which layer ----
 
@@ -212,12 +216,12 @@ object PuppetSkeletons {
 
     private val TABLES: Map<Skeleton, SkeletonTable> = mapOf(
         Skeleton.TWO_LEGS to SkeletonTable(
-            Skeleton.TWO_LEGS, TWO_LEG_BONES, TWO_LEG_CARRIERS, bottomUp(Skeleton.TWO_LEGS), TWO_LEG_HANDLES, SIDE_PAIRS, mirrorTurns = true, mirrorKeeps = TAILS.toSet(),
+            Skeleton.TWO_LEGS, TWO_LEG_BONES, TWO_LEG_CARRIERS, bottomUp(Skeleton.TWO_LEGS), TWO_LEG_HANDLES, SIDE_PAIRS, mirrorTurns = true,
         ),
         Skeleton.WINGS to SkeletonTable(
             Skeleton.WINGS, TWO_LEG_BONES + WING_BONES, WING_CARRIERS, bottomUp(Skeleton.WINGS),
             TWO_LEG_HANDLES + Handle(WING_LEFT, listOf(WING_LEFT)) + Handle(WING_RIGHT, listOf(WING_RIGHT)),
-            SIDE_PAIRS + (WING_LEFT to WING_RIGHT), mirrorTurns = true, mirrorKeeps = TAILS.toSet(),
+            SIDE_PAIRS + (WING_LEFT to WING_RIGHT), mirrorTurns = true,
         ),
         Skeleton.FOUR_LEGS to SkeletonTable(
             Skeleton.FOUR_LEGS, FOUR_LEG_BONES, FOUR_LEG_CARRIERS, bottomUp(Skeleton.FOUR_LEGS), FOUR_LEG_HANDLES,
@@ -238,14 +242,20 @@ object PuppetSkeletons {
     /** The limit of [bone] in [skeleton], or null (the root, or a bone it does not have). */
     fun limit(skeleton: Skeleton, bone: String): Limit? = table(skeleton).bone(bone)?.limit
 
-    /** The way [bone] points when [skeleton] just stands (0 for a bone it does not have). */
+    /** [bone]'s number in [skeleton]'s standing pose: a limb's direction, 0 (as drawn) for the others and for a bone it does not have. */
     fun standingAngle(skeleton: Skeleton, bone: String): Float = table(skeleton).bone(bone)?.standing ?: 0f
+
+    /** Whether [bone] is an arm or leg bone of [skeleton] (a pose says where it points), not one a pose turns from as drawn. */
+    fun isLimb(skeleton: Skeleton, bone: String): Boolean = table(skeleton).bone(bone)?.limb == true
 
     /** The way an elbow or knee ([lowerBone]) bends: +1 clockwise, -1 anticlockwise, 0 not a hinge. */
     fun bendWay(skeleton: Skeleton, lowerBone: String): Int = table(skeleton).bone(lowerBone)?.bend ?: 0
 
     /** The handles he can drag on [skeleton]: hands, feet (paws), head, tail tip, wing tips. */
     fun handles(skeleton: Skeleton): List<Handle> = table(skeleton).handles
+
+    /** Whether [skeleton] has a layer (or piece) named [layer] with bones to carry it. */
+    fun carries(skeleton: Skeleton, layer: String): Boolean = table(skeleton).carriers.keys.any { it.equals(layer.trim(), ignoreCase = true) }
 
     /** The bones that carry layer [layer] (a piece's name, "Front legs 1", included), root first; the body for a layer not known. */
     fun bonesFor(skeleton: Skeleton, layer: String): List<String> {
@@ -266,7 +276,7 @@ object PuppetSkeletons {
         return CharacterRules.partNamed(stripped)
     }
 
-    /** The pose standing: every bone its standing way, at home, the first face. */
+    /** The pose standing: arms and legs hanging straight down (four legs: legs straight down), everything else as drawn. */
     fun standingPose(skeleton: Skeleton): Pose = Pose(table(skeleton).bones.associate { it.name to it.standing })
 
     // ---- the default puppet, from the guide's mannequin ----

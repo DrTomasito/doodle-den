@@ -12,9 +12,13 @@ import kotlin.math.hypot
 // - Angles are degrees on the page, measured from pointing right, CLOCKWISE on screen (because y is
 //   down): 0 points right, 90 points down, -90 (or 270) points up, 180 points left. The same way
 //   Android's Canvas.rotate turns.
-// - A pose gives each bone the way it POINTS on the page, for the character standing upright, not
-//   flipped, not turned (see Pose). Never how far it turned from how it happened to be drawn.
-// - Distances inside a pose (a jump, a step) are in character heights (PuppetSolve.height).
+// - A pose (see Pose) gives arms and legs the way they POINT on the page (with the body as drawn),
+//   so one Walk fits every drawing; the body, head, tails and wings say how far they are TURNED
+//   from the way they were drawn (a tail drawn on the left stays on the left). Every bone turns
+//   with its parent.
+// - Distances inside a pose (a jump, a step) are in character heights (PuppetSolve.height); a
+//   pose's shift (PoseShift) and an actor's place (PuppetPlace, page pixels) are different types.
+// - Whole-character turns, sizes and squashes pivot about the feet (PuppetSolve.anchor).
 // - Times are milliseconds.
 //
 // Files are JSON, each carrying "version": 1. Unknown fields are ignored, a missing optional field
@@ -80,7 +84,11 @@ data class Limit(val from: Float, val to: Float) {
 /**
  * A bone: a fixed [name] (see PuppetSkeletons), its [parent]'s name (null for the one root), its
  * [joint] (where it turns) and [tip] (where it ends), both canvas pixels as drawn, and its [limit]
- * against its parent (null: turns freely).
+ * on its turn against its parent (null: turns freely). The turn is, for an arm or leg bone, its
+ * direction minus its parent's (so an elbow's range is about straight, however it was drawn); for
+ * any other bone, how far it is turned from the angle it was drawn at to its parent.
+ * PuppetSolve.turns gives them. These limits are the only ones used: by dragging, blending and
+ * clamping alike.
  */
 data class Bone(val name: String, val parent: String?, val joint: PuppetPoint, val tip: PuppetPoint, val limit: Limit? = null) {
     /** The way it points as drawn. */
@@ -124,12 +132,12 @@ data class Part(
 
 /**
  * A rigged character. [skeleton] is Character mode's; [drawing] the drawing's folder it came from;
- * [width] × [height] that drawing's canvas; [handPlaced] the bones whose joint he placed by hand
- * (kept when the puppet is made again).
+ * [width] × [height] that drawing's canvas; [handPlaced] the bones whose joint he placed by hand,
+ * [handPlacedTips] those whose tip he did (both kept when the puppet is made again).
  *
  * Its [bones] may be any of its skeleton's, not all: a character made from one flat picture can be
  * "one piece" (only `body`, carrying one part: it is still placed, sized, turned, flipped, squashed
- * and bounced by a pose's placement), or have a skeleton's bones laid over one picture as a [Part]
+ * and bounced by a pose's shift), or have a skeleton's bones laid over one picture as a [Part]
  * with `skin`. A pose's directions for bones it lacks are simply not used.
  */
 data class Puppet(
@@ -141,6 +149,7 @@ data class Puppet(
     val bones: List<Bone>,
     val parts: List<Part>,
     val handPlaced: Set<String> = emptySet(),
+    val handPlacedTips: Set<String> = emptySet(),
 ) {
     fun bone(name: String): Bone? = bones.firstOrNull { it.name == name }
 
@@ -161,14 +170,28 @@ data class Puppet(
 }
 
 /**
- * Where a whole character is and how it stands. In a [Pose] it is relative to where the character
- * stands: [x] and [y] in character heights (y down), [size] a multiple (1 as drawn), [turn] degrees
- * clockwise (90 lies it on its side: Fall over), [flipped] facing the other way, and [stretch] its
- * squash and stretch along its own up (1 as drawn; 1.2 taller and thinner, 0.8 squashed lower and
- * wider; the area stays the same). On a stage or in a movie ([Actor]) [x] and [y] are page pixels
- * where the puppet's anchor (its root joint as drawn) goes.
+ * Where a whole character stands on a stage or in a movie (an [Actor]): [x] and [y] are PAGE PIXELS
+ * where its feet (PuppetSolve.anchor) go; [size] a multiple of as drawn; [turn] degrees clockwise;
+ * [flipped] facing the other way; [stretch] squash and stretch along its own up (1 as drawn; 1.2
+ * taller and thinner, 0.8 lower and wider; the area stays the same). Turning, sizing and squashing
+ * pivot about the feet.
  */
 data class PuppetPlace(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val size: Float = 1f,
+    val turn: Float = 0f,
+    val flipped: Boolean = false,
+    val stretch: Float = 1f,
+)
+
+/**
+ * How a pose moves the whole character from where it stands: [x] and [y] in CHARACTER HEIGHTS (y
+ * down: a jump is y = -0.5), [size] a multiple, [turn] degrees clockwise about the feet (90 lies it
+ * on its side: Fall over), [flipped] facing the other way, [stretch] squash and stretch along its
+ * own up, about its feet (a squash before a jump is 0.8).
+ */
+data class PoseShift(
     val x: Float = 0f,
     val y: Float = 0f,
     val size: Float = 1f,
@@ -178,29 +201,29 @@ data class PuppetPlace(
 ) {
     companion object {
         /** Where it stands, unchanged. */
-        val HOME = PuppetPlace()
+        val HOME = PoseShift()
     }
 }
 
 /**
- * A pose: for each bone (by name) the way it points, in degrees on the page for the character
- * standing upright and not flipped or turned ([directions]; a bone not named points the way its
- * skeleton stands, PuppetSkeletons.standingAngle); the whole character's [placement]; and the
- * [face] showing (null: the puppet's first face).
+ * A pose. [directions] holds a number for each bone it names:
+ * - for an ARM or LEG bone (PuppetSkeletons.isLimb): the way it points on the page, in degrees, as
+ *   if the body were as drawn (not turned); when the body turns, it turns with it;
+ * - for the BODY, HEAD, TAILS and WINGS: how far it is turned (degrees clockwise) from the way it
+ *   was drawn against its parent (0: as drawn; the body's turn turns everything);
+ * - a bone not named keeps the angle it was drawn at to its parent (so the empty pose shows the
+ *   puppet exactly as drawn, and a pose of the body alone turns the whole character).
+ * Then the whole character's [shift] and the [face] showing (null: the puppet's first face).
  *
- * Because it says where bones point and not how far they turned from the drawing, one pose fits
- * every character of its skeleton, whatever way he drew the arms. A bone hangs from its parent's
- * joint wherever the parent has moved it (a shoulder moves with the body); to turn a bone and
- * everything below it together, use PuppetSolve.turnWithChildren.
+ * Because arms and legs say where they point, not how far they turned from the drawing, one pose
+ * fits every character of its skeleton, whatever way he drew the arms; because the rest say how far
+ * they turned, a tail or a head stays the way he drew it unless a pose turns it.
  */
 data class Pose(
     val directions: Map<String, Float> = emptyMap(),
-    val placement: PuppetPlace = PuppetPlace.HOME,
+    val shift: PoseShift = PoseShift.HOME,
     val face: CharacterPart? = null,
 ) {
-    /** The way [bone] points, or [fallback] if this pose does not say. */
-    fun direction(bone: String, fallback: Float): Float = directions[bone] ?: fallback
-
     fun with(bone: String, angle: Float): Pose = copy(directions = directions + (bone to angle))
 }
 
@@ -250,7 +273,7 @@ sealed class Background {
     data class Fill(val argb: Int) : Background()
 }
 
-/** A motion card: play move [move] (its id) this many [times]. */
+/** A motion card: play move [move] (its id) this many [times] (1 or more; a file saying less reads as 1). */
 data class MotionCard(val move: String, val times: Int = 1)
 
 /** A character in a movie: which [puppet] (its id), where it stands ([placement], page pixels), and its row of motion [cards]. */
@@ -332,6 +355,16 @@ internal object PuppetFiles {
 
     // ---- placement and pose ----
 
+    fun shiftJs(p: PoseShift): Js = Js.obj(
+        "x" to Js.num(p.x), "y" to Js.num(p.y), "size" to Js.num(p.size), "turn" to Js.num(p.turn), "flipped" to Js.Bool(p.flipped),
+        "stretch" to if (p.stretch == 1f) null else Js.num(p.stretch),
+    )
+
+    fun shiftOf(f: JsFields): PoseShift = PoseShift(
+        x = f.float("x", 0f), y = f.float("y", 0f), size = f.float("size", 1f), turn = f.float("turn", 0f), flipped = f.bool("flipped", false),
+        stretch = f.float("stretch", 1f).takeIf { it > 0f } ?: 1f,
+    )
+
     fun placementJs(p: PuppetPlace): Js = Js.obj(
         "x" to Js.num(p.x), "y" to Js.num(p.y), "size" to Js.num(p.size), "turn" to Js.num(p.turn), "flipped" to Js.Bool(p.flipped),
         "stretch" to if (p.stretch == 1f) null else Js.num(p.stretch),
@@ -344,7 +377,7 @@ internal object PuppetFiles {
 
     fun poseJs(p: Pose): Js = Js.obj(
         "directions" to Js.Obj(LinkedHashMap<String, Js>().apply { for ((k, v) in p.directions) put(k, Js.num(v)) }),
-        "placement" to if (p.placement == PuppetPlace.HOME) null else placementJs(p.placement),
+        "shift" to if (p.shift == PoseShift.HOME) null else shiftJs(p.shift),
         "face" to p.face?.let { Js.Str(it.layerName) },
     )
 
@@ -357,7 +390,7 @@ internal object PuppetFiles {
         }
         return Pose(
             directions = dirs,
-            placement = if (f.given("placement")) placementOf(f.obj("placement")) else PuppetPlace.HOME,
+            shift = if (f.given("shift")) shiftOf(f.obj("shift")) else PoseShift.HOME,
             face = faceOf(f.strOrNull("face")),
         )
     }
@@ -396,6 +429,7 @@ internal object PuppetFiles {
             },
         ),
         "handPlaced" to Js.Arr(p.handPlaced.sorted().map { Js.Str(it) }),
+        "handPlacedTips" to Js.Arr(p.handPlacedTips.sorted().map { Js.Str(it) }),
     )
 
     fun puppetOf(f: JsFields): Puppet {
@@ -437,6 +471,7 @@ internal object PuppetFiles {
             bones = bones,
             parts = parts,
             handPlaced = f.list("handPlaced", emptyList()).mapIndexed { k, s -> JsFields.strOf(s, "handPlaced[$k]") }.toSet(),
+            handPlacedTips = f.list("handPlacedTips", emptyList()).mapIndexed { k, s -> JsFields.strOf(s, "handPlacedTips[$k]") }.toSet(),
         )
     }
 
@@ -534,7 +569,7 @@ internal object PuppetFiles {
             val a = JsFields(v, "actors[$i]")
             Actor(
                 puppet = a.str("puppet"),
-                placement = if (a.given("placement")) placementOf(a.obj("placement")) else PuppetPlace.HOME,
+                placement = if (a.given("placement")) placementOf(a.obj("placement")) else PuppetPlace(),
                 cards = a.list("cards", emptyList()).mapIndexed { k, c ->
                     val card = JsFields(c, "actors[$i].cards[$k]")
                     MotionCard(card.str("move"), card.int("times", 1).coerceAtLeast(1))

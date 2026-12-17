@@ -120,6 +120,17 @@ object PuppetMoves {
         MoveKind.WALK, MoveKind.RUN, MoveKind.DANCE, MoveKind.FLAP -> 0
     }
 
+    /**
+     * The pose of [kind]'s [keyPicture] in [move] (fitted to [puppet]): the moment that key frame
+     * shows, so keys added to keep it above the ground don't change which pose it is.
+     */
+    fun keyPose(kind: MoveKind, rig: MoveRig, puppet: Puppet, move: Move): Pose {
+        val keys = keys(kind, rig).orEmpty()
+        val i = keyPicture(kind, rig).coerceIn(0, (keys.size - 1).coerceAtLeast(0))
+        val at = keys.take(i).sumOf { it.millis }
+        return PuppetPlay.poseAt(puppet, move, at.toFloat(), if (move.end == SmoothEnd.ONCE) 1 else PuppetPlay.FOREVER)
+    }
+
     // ---- the moves ----
 
     /** [kind] fitted to [puppet], or null if [puppet] can't do it (no wings to Flap, no tail to Wag). */
@@ -193,7 +204,64 @@ object PuppetMoves {
                 millis = k.millis,
             )
         }
-        return Move(kind.id, kind.title, puppet.skeleton, frames, if (kind.loops) SmoothEnd.LOOP else SmoothEnd.ONCE, Smooth.LITTLE, curve = true)
+        val move = Move(kind.id, kind.title, puppet.skeleton, frames, if (kind.loops) SmoothEnd.LOOP else SmoothEnd.ONCE, Smooth.LITTLE, curve = true)
+        return aboveGround(puppet, move, ground, h)
+    }
+
+    /** How deep (character heights) a picture may dip under the ground before a key is added to lift it. */
+    private const val DIP = 0.003f
+
+    /** How often (ms) the glide between keys is looked at for dips. */
+    private const val LOOK_MILLIS = 10
+
+    /**
+     * [move] with keys added wherever the glide between two keys would take any of the character
+     * (a bone end, or a picture the body carries) under the ground: as it plays, at the deepest
+     * moment, lifted to stand on it. Adding a key bends the glide nearby a little, so it looks again,
+     * a few times. Floating is left alone (a jump means it).
+     */
+    private fun aboveGround(puppet: Puppet, move: Move, ground: Float, h: Float): Move {
+        var m = move
+        repeat(5) {
+            val times = if (m.end == SmoothEnd.ONCE) 1 else PuppetPlay.FOREVER
+            val out = ArrayList<MoveFrame>(m.frames.size + 4)
+            var start = 0
+            var added = false
+            for (f in m.frames) {
+                val len = f.length
+                var worst = DIP
+                var at = -1
+                var dipped: Pose? = null
+                var t = LOOK_MILLIS
+                while (t <= len - LOOK_MILLIS) {
+                    val p = PuppetPlay.poseAt(puppet, m, (start + t).toFloat(), times)
+                    val depth = (lowestShape(puppet, p) - ground) / h
+                    if (depth > worst) {
+                        worst = depth
+                        at = t
+                        dipped = p
+                    }
+                    t += LOOK_MILLIS
+                }
+                if (dipped == null) {
+                    out += f
+                } else {
+                    val sh = dipped.shift
+                    val lifted = Pose(
+                        dipped.directions.mapValues { (_, v) -> neat(v, 1000f) },
+                        sh.copy(x = neat(sh.x, 10000f), y = neat(sh.y - worst, 10000f), turn = neat(sh.turn, 1000f), stretch = neat(sh.stretch, 10000f), size = neat(sh.size, 10000f)),
+                        dipped.face,
+                    )
+                    out += f.copy(millis = at)
+                    out += f.copy(pose = lifted, millis = len - at)
+                    added = true
+                }
+                start += len
+            }
+            if (!added) return m
+            m = m.copy(frames = out)
+        }
+        return m
     }
 
     /** [v] rounded to 1/[per] (so the files are tidy and never say -0). */

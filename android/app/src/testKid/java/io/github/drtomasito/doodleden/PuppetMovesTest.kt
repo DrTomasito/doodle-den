@@ -277,6 +277,10 @@ class PuppetMovesTest {
         return p
     }
 
+    /** The pose [move] (fitted to [p] from [keys]) shows at the moment of key [i]. */
+    private fun atKey(p: Puppet, move: Move, keys: List<Key>, i: Int): Pose =
+        PuppetPlay.poseAt(p, move, keys.take(i).sumOf { it.millis }.toFloat(), if (move.end == SmoothEnd.ONCE) 1 else PuppetPlay.FOREVER)
+
     @Test
     fun theSameMoveGivesTheSameDirectionsOnCharactersOfOtherProportionsAndStandsOnTheGround() {
         val a = PuppetMoves.doll(MoveRig.TWO_LEGS)
@@ -285,11 +289,11 @@ class PuppetMovesTest {
         for (kind in PuppetMoves.kindsFor(a)) {
             val ma = PuppetMoves.move(kind, a)!!
             val mb = PuppetMoves.move(kind, b)!!
-            assertEquals(ma.frames.size, mb.frames.size)
-            for (i in ma.frames.indices) {
-                assertEquals("$kind frame $i", ma.frames[i].pose.directions, mb.frames[i].pose.directions)
-                val wa = PuppetSolve.angles(a, ma.frames[i].pose)
-                val wb = PuppetSolve.angles(b, mb.frames[i].pose)
+            // (keys added to keep either above the ground may differ; the written keys show at the same moments)
+            val keys = PuppetMoves.keys(kind, MoveRig.TWO_LEGS)!!
+            for (i in keys.indices) {
+                val wa = PuppetSolve.angles(a, atKey(a, ma, keys, i))
+                val wb = PuppetSolve.angles(b, atKey(b, mb, keys, i))
                 for (bone in wa.keys.filter { PuppetSkeletons.isLimb(Skeleton.TWO_LEGS, it) }) {
                     assertEquals("$kind frame $i $bone points the same way", 0f, PuppetMath.turn(wa.getValue(bone), wb.getValue(bone)), 0.01f)
                 }
@@ -297,10 +301,9 @@ class PuppetMovesTest {
             // a key standing on its feet has its lowest foot on the ground, on either character
             for ((p, m) in listOf(a to ma, b to mb)) {
                 val ground = PuppetSolve.bonePlaces(p, PuppetSkeletons.standingPose(Skeleton.TWO_LEGS)).getValue(PuppetSkeletons.LEG_LEFT_LOWER).tip.y
-                val keys = PuppetMoves.keys(kind, MoveRig.TWO_LEGS)!!
                 for ((i, k) in keys.withIndex()) {
                     val g = k.ground as? Ground.Feet ?: continue
-                    val places = PuppetSolve.bonePlaces(p, m.frames[i].pose)
+                    val places = PuppetSolve.bonePlaces(p, atKey(p, m, keys, i))
                     val low = maxOf(places.getValue(PuppetSkeletons.LEG_LEFT_LOWER).tip.y, places.getValue(PuppetSkeletons.LEG_RIGHT_LOWER).tip.y)
                     assertEquals("$kind key $i on the ground", ground - g.lift * PuppetSolve.height(p), low, 0.5f)
                 }

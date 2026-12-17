@@ -96,7 +96,6 @@ object PuppetSticks {
     fun buttonFigure(kind: MoveKind, rig: MoveRig): StickFigure? {
         val move = PuppetMoves.move(kind, rig) ?: return null
         val doll = PuppetMoves.doll(rig)
-        val i = PuppetMoves.keyPicture(kind, rig).coerceIn(0, move.frames.size - 1)
-        return fitted(figure(doll, move.frames[i].pose), 1f, 1f, 0.08f)
+        return fitted(figure(doll, PuppetMoves.keyPose(kind, rig, doll, move)), 1f, 1f, 0.08f)
     }
 }

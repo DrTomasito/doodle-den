@@ -111,17 +111,13 @@ object PuppetMoves {
         else -> Math.round(PLAY_MILLIS / roundMillis.toFloat()).coerceAtLeast(1)
     }
 
-    /** The key frame that shows [kind] best (its button's picture and the stick drawing). */
+    /** The key frame that shows [kind] best (its button's picture): the knee up, the top of the jump, lying down, the kick. */
+    @Suppress("UNUSED_PARAMETER")
     fun keyPicture(kind: MoveKind, rig: MoveRig): Int = when (kind) {
-        MoveKind.WAVE -> 3
-        MoveKind.WALK, MoveKind.RUN -> 0
-        MoveKind.JUMP -> 3
-        MoveKind.DANCE -> 0
-        MoveKind.FALL_OVER -> if (rig == MoveRig.ONE_PIECE) 3 else 3
-        MoveKind.KARATE_KICK -> if (rig == MoveRig.ONE_PIECE) 3 else 3
-        MoveKind.FLAP -> 0
-        MoveKind.WAG -> 1
-        MoveKind.IDLE -> 1
+        MoveKind.WAVE, MoveKind.JUMP, MoveKind.KARATE_KICK -> 3
+        MoveKind.FALL_OVER -> 6
+        MoveKind.WAG, MoveKind.IDLE -> 1
+        MoveKind.WALK, MoveKind.RUN, MoveKind.DANCE, MoveKind.FLAP -> 0
     }
 
     // ---- the moves ----

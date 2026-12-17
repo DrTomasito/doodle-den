@@ -51,6 +51,7 @@ class PaperFlipScreensTest {
                 onMake = { did += "make" },
                 onAdd = { did += "add" },
                 onBack = { did += "back" },
+                onRemove = { did += "remove $it" }, // P3
             )
         }
     }
@@ -65,7 +66,41 @@ class PaperFlipScreensTest {
         compose.onNodeWithText("Make my flip book").performClick()
         compose.onNodeWithText("Add more pages").performClick()
         compose.onNodeWithText("Not now").performClick()
+        // P3: asked first, with pages scanned
+        compose.onNodeWithText("Throw these pages away?").assertIsDisplayed()
+        compose.onNodeWithText("Yes").performClick()
         assertEquals(listOf("make", "add", "back"), did)
+    }
+
+    // P3: "No" keeps the pages; a page's × asks, then takes that page out
+
+    @Test
+    fun notNowAsksAndNoKeepsThePages() {
+        pages(2)
+        compose.onNodeWithText("Not now").performClick()
+        compose.onNodeWithText("No").performClick()
+        compose.onNodeWithText("Throw these pages away?").assertDoesNotExist()
+        compose.onNodeWithText("Your flip book").assertIsDisplayed()
+        assertEquals(emptyList<String>(), did)
+    }
+
+    @Test
+    fun aPagesCrossTakesThatPageOut() {
+        pages(3)
+        compose.onNodeWithContentDescription("Take out page 2").performClick()
+        compose.onNodeWithText("Take out page 2?").assertIsDisplayed()
+        compose.onNodeWithText("No").performClick()
+        assertEquals(emptyList<String>(), did)
+        compose.onNodeWithContentDescription("Take out page 3").performClick()
+        compose.onNodeWithText("Yes").performClick()
+        assertEquals(listOf("remove 2"), did)
+    }
+
+    @Test
+    fun withNoPagesNotNowGoesAtOnce() {
+        pages(0)
+        compose.onNodeWithText("Not now").performClick()
+        assertEquals(listOf("back"), did)
     }
 
     @Test

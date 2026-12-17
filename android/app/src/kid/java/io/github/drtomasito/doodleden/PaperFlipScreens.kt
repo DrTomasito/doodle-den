@@ -28,7 +28,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +40,8 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -92,6 +97,7 @@ internal fun PaperPagesFor(scan: KidScan) {
         onMake = scan::makeFlipBook,
         onAdd = scan::addPages,
         onBack = scan::cancel,
+        onRemove = scan::removePage, // P3
     )
 }
 
@@ -100,6 +106,8 @@ internal fun PaperPagesFor(scan: KidScan) {
  * numbered in the order they will play, with [note] (a page that didn't work, say); "Make my flip
  * book", "Add more pages" ("Add another page" [byCamera], while [canAdd]), and "Not now".
  * Side by side when the screen is wider than tall, else one above the other.
+ * P3: each page's card has a × that takes that page out ([onRemove], asked first); "Not now" (and
+ * Back) with pages scanned asks "Throw these pages away?" before it goes.
  */
 @Composable
 internal fun PaperPagesScreen(
@@ -111,13 +119,24 @@ internal fun PaperPagesScreen(
     onMake: () -> Unit,
     onAdd: () -> Unit,
     onBack: () -> Unit,
+    onRemove: (Int) -> Unit = {}, // P3
 ) {
-    BackHandler(onBack = onBack)
+    // P3: what is being asked: whether to throw the pages away, or to take out page (index)
+    var askingThrow by remember { mutableStateOf(false) }
+    var askingRemove by remember { mutableStateOf<Int?>(null) }
+    val leave: () -> Unit = {
+        if (pages.isEmpty()) {
+            onBack()
+        } else {
+            askingThrow = true
+        }
+    }
+    BackHandler(onBack = leave)
     BoxWithConstraints(Modifier.fillMaxSize().background(Kid.Paper).takesTouches()) {
         val wide = maxWidth > maxHeight
         val inside = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)
-        val grid: @Composable (Modifier) -> Unit = { m -> PageCards(pages, ratio, m) }
-        val controls: @Composable (Modifier) -> Unit = { m -> PageControls(pages.size, note, canAdd, byCamera, onMake, onAdd, onBack, m) }
+        val grid: @Composable (Modifier) -> Unit = { m -> PageCards(pages, ratio, m) { askingRemove = it } }
+        val controls: @Composable (Modifier) -> Unit = { m -> PageControls(pages.size, note, canAdd, byCamera, onMake, onAdd, leave, m) }
         if (wide) {
             Row(inside, horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
                 grid(Modifier.weight(1f).fillMaxHeight())
@@ -130,6 +149,29 @@ internal fun PaperPagesScreen(
             }
         }
     }
+    if (askingThrow) {
+        PagesQuestion("Throw these pages away?", null, onYes = { askingThrow = false; onBack() }, onNo = { askingThrow = false })
+    }
+    askingRemove?.let { i ->
+        PagesQuestion("Take out page ${i + 1}?", pages.getOrNull(i), onYes = { askingRemove = null; onRemove(i) }, onNo = { askingRemove = null })
+    }
+}
+
+/** P3: a yes-or-no question over the pages ([page]'s picture above it, if one). */
+@Composable
+private fun PagesQuestion(question: String, page: Painter?, onYes: () -> Unit, onNo: () -> Unit) {
+    KidSheet(onDismiss = onNo) {
+        if (page != null) {
+            Image(page, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.size(width = 240.dp, height = 160.dp).clip(RoundedCornerShape(12.dp)).background(Color.White))
+        } else {
+            KidIcon(KidGlyph.TRASH, Kid.Danger, Modifier.size(64.dp))
+        }
+        Text(question, color = Kid.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            KidWideButton("Yes", null, Kid.Danger, Color.White, Modifier.width(160.dp), height = 72.dp, onClick = onYes)
+            KidWideButton("No", null, Kid.Button, Kid.Ink, Modifier.width(160.dp), height = 72.dp, onClick = onNo)
+        }
+    }
 }
 
 private val PAGE_CONTROLS_WIDTH: Dp = 380.dp
@@ -139,7 +181,7 @@ private const val CARD_LEAST = 200f
 
 /** The pages' cards, a few to a row, numbered; scrolled if there are more than fit. */
 @Composable
-private fun PageCards(pages: List<Painter>, ratio: Float, modifier: Modifier) {
+private fun PageCards(pages: List<Painter>, ratio: Float, modifier: Modifier, onRemove: (Int) -> Unit) {
     BoxWithConstraints(modifier) {
         val columns = PaperFlipBook.columns(maxWidth.value, CARD_LEAST)
         Column(
@@ -148,7 +190,10 @@ private fun PageCards(pages: List<Painter>, ratio: Float, modifier: Modifier) {
         ) {
             pages.chunked(columns).forEachIndexed { row, inRow ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    inRow.forEachIndexed { i, page -> PageCard(row * columns + i + 1, page, ratio, Modifier.weight(1f)) }
+                    inRow.forEachIndexed { i, page ->
+                        val index = row * columns + i
+                        PageCard(index + 1, page, ratio, Modifier.weight(1f)) { onRemove(index) }
+                    }
                     // the last row's cards as wide as the others
                     repeat(columns - inRow.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -157,9 +202,9 @@ private fun PageCards(pages: List<Painter>, ratio: Float, modifier: Modifier) {
     }
 }
 
-/** Page [number]: its picture over white (the paper is see-through now), its number in the corner. */
+/** Page [number]: its picture over white (the paper is see-through now), its number in the corner; P3: a × in the other ([onRemove]). */
 @Composable
-private fun PageCard(number: Int, page: Painter, ratio: Float, modifier: Modifier) {
+private fun PageCard(number: Int, page: Painter, ratio: Float, modifier: Modifier, onRemove: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
     Box(modifier.aspectRatio(ratio.coerceIn(0.4f, 2.5f)).clip(shape).background(Color.White).border(2.dp, Kid.Line, shape)) {
         Image(page, contentDescription = "Page $number", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
@@ -168,6 +213,16 @@ private fun PageCard(number: Int, page: Painter, ratio: Float, modifier: Modifie
             contentAlignment = Alignment.Center,
         ) {
             Text("$number", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+        // P3: the × (a 56dp touch, a 40dp circle drawn)
+        Box(
+            Modifier.align(Alignment.TopEnd).size(56.dp).clickable(role = Role.Button, onClickLabel = "Take out page $number", onClick = onRemove)
+                .semantics { contentDescription = "Take out page $number" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Kid.Bar).border(1.5.dp, Kid.Line, CircleShape), contentAlignment = Alignment.Center) {
+                KidIcon(KidGlyph.CLOSE, Kid.Ink, Modifier.size(22.dp))
+            }
         }
     }
 }

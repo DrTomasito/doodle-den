@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use procraft_engine::document::LayerId;
 use procraft_engine::fill::{self, Flood};
 use procraft_engine::gaps;
+use procraft_engine::pockets;
 use procraft_engine::geom::{IRect, Vec2};
 use procraft_engine::selection::Mask;
 
@@ -134,14 +135,20 @@ impl Pour {
             let (mut m, mut within) = match &self.closed {
                 Some(closed) => (closed.clone(), None),
                 None => {
-                    let (mut m, within) = flood.mask_bounded(threshold);
+                    let (mut m, mut within) = flood.mask_bounded(threshold);
                     if within.or_else(|| m.bounds()).is_some_and(|r| self.outgrows(r)) {
                         return Err(Outgrown);
                     }
                     // what it took through a small gap in the lines is given up, as a Stay
-                    // Inside stroke gives it up (what stays is within what it took)
+                    // Inside stroke gives it up (what stays is within what it took); the
+                    // specks the lines shut in beside it that go with it are taken in, as Magic
+                    // scribble takes them (bug B34)
                     if self.gap > 0 {
                         gaps::close(&mut m, flood.seed(), self.gap);
+                        let open = flood.weigh(threshold);
+                        if pockets::take_into(&mut m, &open, self.gap, within) {
+                            within = within.map(|r| grown(r, self.gap + 1, m.width, m.height));
+                        }
                     }
                     (m, within)
                 }

@@ -267,7 +267,7 @@ pub use adjust_menu::{
 };
 pub use adjusting::{AdjustShown, CLONE_PUCK_RADIUS};
 pub use animation::{
-    AnimationPlayback, AnimationSettings, FramePicture, FrameRate, PlayStep, animation_next_due, animation_next_step,
+    AnimationPlayback, AnimationSettings, FramePicture, FrameRate, GifMix, PlayStep, animation_next_due, animation_next_step,
     export_fps_at, export_fps_fraction, export_fps_label, frame_rate,
 };
 pub use app_log::{build_commit, process_line, write_log_to_share};

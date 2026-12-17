@@ -71,6 +71,14 @@ internal class PaperFlipPages(context: Context) {
         runCatching { dir.listFiles()?.forEach { it.delete() } }
     }
 
+    /** P3: page [index] taken out (its file deleted), the others kept in their order. */
+    fun remove(index: Int) {
+        val page = pages.getOrNull(index) ?: return
+        pages = pages.filterIndexed { i, _ -> i != index }
+        note = null
+        runCatching { page.file.delete() }
+    }
+
     /** The pages' files handed over (to make the flip book of): the pages forgotten here, the files left for [deleteFiles]. */
     fun takeFiles(): List<File> {
         val files = pages.map { it.file }

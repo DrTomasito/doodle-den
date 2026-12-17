@@ -48,6 +48,8 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val scan = KidScan(vm, app) // M4: scan a paper drawing into a coloring picture (KidScan.kt)
 
     val history = KidHistory(vm, this) // M6: the history strip's pictures, and going back to one (KidHistory.kt)
+    internal val lapse = KidLapse(vm) // P3 (B38): no time-lapse in a drawing with a private layer (KidLapse.kt)
+    internal val brushLooks = KidBrushLooks(vm) { brushes } // P3 (B11): the tray's brushes as real strokes (KidBrushLooks.kt)
 
     val comic = KidComic(vm, this, app) // M11: comic pages, their panels and speech bubbles (KidComic.kt)
     val character = KidCharacter(vm, this, app) // M12: Character mode, a character drawn in parts (KidCharacter.kt)
@@ -113,10 +115,23 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         runCatching { vm.session?.setFitInsets(i.left, i.top, i.right, i.bottom) }
     }
 
-    /** The whole canvas fitted into the free area again: settling into place if [animated], else at once. */
-    fun refit(animated: Boolean) {
+    /** P4 (B10): the drawing last fitted, and the display's way up then (`Surface.ROTATION_*`). */
+    private var fittedTurn: Pair<CanvasSession, Int>? = null
+
+    /**
+     * The whole canvas fitted into the free area again: settling into place if [animated], else at once.
+     * P4 (B10): with the display's way up now ([rotation]), a turn of the tablet since the last fit
+     * of this drawing is undone first, so the picture turns with the screen and stays upright to
+     * the child (a turn he made himself with two fingers is kept).
+     */
+    fun refit(animated: Boolean, rotation: Int? = null) {
         val s = vm.session ?: return
         keepClear()
+        if (rotation != null) { // P4
+            val was = fittedTurn?.takeIf { it.first === s }?.second
+            if (was != null && was != rotation) runCatching { s.followScreenTurn(0f, 0f, KidFit.turnUndone(was, rotation)) }
+            fittedTurn = s to rotation
+        }
         if (animated) {
             vm.settleToFit()
         } else {

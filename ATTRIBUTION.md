@@ -271,6 +271,7 @@ Our own among the rest: `ShapeArc`, and the outlines and shapes not listed above
 
 | Path | What | Author | Source | Licence |
 |---|---|---|---|---|
+| `android/app/src/kid/java/io/github/drtomasito/doodleden/PuppetRig.kt` (the kid edition's auto-rig) | A part's two ends along its main axis set half a width inside, the joint in the overlap of two parts, a limb's middle line at a share of its length, where a limb drawn in one piece bends, and how far a part reaches (`ends`, `overlap`, `join`, `middleAt`, `bend`, `tip`), ported to Kotlin; and the idea of measuring each part on a reduced grid and cutting one arm layer into two bones | iamgatz and Bone 2D contributors; Rigby2D contributors (the ideas) | Bone 2D, `src/core/autorig.ts`; Rigby2D, `src/core/autorig.js` | MIT (Bone 2D); MIT OR Apache-2.0 (Rigby2D) |
 | `plugins/krita-brushes/src/mypaint.rs` (in the bundled Krita brushes plugin) | MyPaint's brush engine (its settings, inputs, states and dabs), ported to Rust | Martin Renold and the libmypaint contributors | libmypaint 1.6.1, <https://github.com/mypaint/libmypaint> (`mypaint-brush.c`, `mypaint-mapping.c`, `helpers.c`, `brushsettings.json`) | ISC; the notice is in the file, in the plugin's `README.md` and in [`NOTICE`](NOTICE) |
 
 ## Tests

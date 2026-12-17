@@ -90,13 +90,16 @@ object ColoringRules {
         current == ColoringLayer.COLOR && switchOn && (tool == ColoringTool.BRUSH || tool == ColoringTool.ERASER)
 
     /**
-     * Whether Stay inside is on for an ordinary drawing: its switch on, and not a flip book (whose
-     * other frames show through the onion skin).
+     * Whether Stay inside is on for an ordinary drawing: its switch on. M15: in a flip book too,
+     * where the engine keeps a stroke to the lines of the frame drawn on (and a background frame),
+     * never to the onion skins of the frames about it ([flipBook] makes no difference now).
      */
-    fun drawingStayInside(switchOn: Boolean, flipBook: Boolean): Boolean = switchOn && !flipBook
+    @Suppress("UNUSED_PARAMETER")
+    fun drawingStayInside(switchOn: Boolean, flipBook: Boolean): Boolean = switchOn
 
-    /** Whether the Stay inside button shows on the drawing screen: an ordinary drawing's. */
-    fun drawingStayInsideOffered(coloringPicture: Boolean, flipBook: Boolean): Boolean = !coloringPicture && !flipBook
+    /** Whether the Stay inside button shows on the drawing screen: an ordinary drawing's, a flip book's too (M15). */
+    @Suppress("UNUSED_PARAMETER")
+    fun drawingStayInsideOffered(coloringPicture: Boolean, flipBook: Boolean): Boolean = !coloringPicture
 
     /** Whether the Fill button shows: on Color and Background (the Outline is what fills stop at). */
     fun fillOffered(current: ColoringLayer?): Boolean = current == ColoringLayer.COLOR || current == ColoringLayer.BACKGROUND

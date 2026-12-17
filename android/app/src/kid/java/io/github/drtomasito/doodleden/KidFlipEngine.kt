@@ -22,6 +22,8 @@ import io.github.artcraftandroid.procraft.canvas.VideoWriter
 import io.github.artcraftandroid.procraft.core.AnimationPlayback
 import io.github.artcraftandroid.procraft.core.AnimationSettings
 import io.github.artcraftandroid.procraft.core.CanvasSession
+import io.github.artcraftandroid.procraft.core.LayerInfo
+import io.github.artcraftandroid.procraft.core.LayerType
 import java.io.File
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +47,9 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
 
     /** M10: Smooth, a cross-fade while playing (KidSmooth.kt). */
     val smooth = KidSmooth(vm, context)
+
+    /** M15: a new flip book made from a copy of a picture (KidFlipFrom.kt). */
+    val from = KidFlipFrom(vm, this, context)
 
     /** The open drawing is a flip book (Animation Assist on; Page Assist is something else). */
     val isFlipBook: Boolean get() = vm.animation?.pages == false
@@ -120,6 +125,8 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
     fun opened() {
         sheet = null
         guarding = false
+        byButton = false // M15
+        stripShown = true // M15
         if (setupLate) {
             setupLate = false
             turnOn()
@@ -133,15 +140,102 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
         if (isFlipBook) {
             guarding = true
             keepFolder(folder, true)
+            // M15: made one by the Flip book button and brought back by Redo, which brings
+            // ProCraft's own starting settings: the kid ones again
+            if (byButton && vm.animation?.let(::engineStart) == true) vm.changeAnimation { kidStart(it) }
         }
     }
 
     /**
      * Undo took Animation Assist away (the very first step of a new flip book): put back at once,
-     * so the flip book stays one. Only for a drawing seen as a flip book since it opened.
+     * so the flip book stays one. Only for a drawing seen as a flip book since it opened, and
+     * (M15) only where that was the very first step: a drawing the Flip book button made a flip
+     * book is a drawing again (its gallery badge goes).
      */
     fun keepFlipBook() {
-        if (guarding && vm.animation == null && vm.canRedo && vm.session != null) vm.redo()
+        if (guarding && !byButton && vm.animation == null && vm.canRedo && !vm.canUndo && vm.session != null) {
+            vm.redo()
+            return
+        }
+        // M15: a drawing (again): no flip book badge
+        if (vm.session != null && vm.animation == null) vm.artworkFolder()?.name?.let { keepFolder(it, false) }
+    }
+
+    // ---- M15: the Flip book button ----
+
+    /** The flip book's strip shows (the Flip book button puts it away and shows it again; shown as each drawing opens). */
+    var stripShown by mutableStateOf(true)
+        private set
+
+    /** Made a flip book, or a drawing again, by the Flip book button since the drawing opened: Undo may take that back. */
+    private var byButton = false
+
+    /** The open drawing as the Flip book button sees it. */
+    fun buttonState(coloringPicture: Boolean): FlipButtonState = FlipButtonState(
+        flipBook = isFlipBook,
+        pages = frameCount,
+        stripShown = stripShown,
+        convertible = FlipEverywhere.convertible(vm.layers.map(::facts), coloringPicture),
+    )
+
+    private fun facts(l: LayerInfo) = LayerFacts(
+        id = l.id,
+        name = l.name,
+        visible = l.visible,
+        locked = l.locked,
+        current = l.current,
+        reference = l.reference,
+        plain = l.kind == LayerType.PAINT && l.parent == null,
+    )
+
+    fun showStrip(on: Boolean) {
+        if (!on) {
+            sheet = null
+            stopPlaying()
+        }
+        stripShown = on
+    }
+
+    /**
+     * The drawing (one plain layer) made a flip book where it is: its picture page 1, with a new
+     * flip book's settings, the strip showing. One undo step (Animation Assist shown): Undo, or
+     * the button again while there is one page, makes it a drawing again.
+     */
+    fun turnOnHere() {
+        if (vm.session == null || vm.animation != null) return
+        byButton = true
+        stripShown = true
+        vm.changeAnimationAssist(true)
+        vm.changeAnimation { kidStart(it) }
+        noticeFlipBook()
+    }
+
+    /** A flip book of one page made a drawing again (one undo step; its picture stays). */
+    fun turnOffHere() {
+        if (vm.session == null || vm.animation == null || frameCount > 1) return
+        byButton = true
+        guarding = false
+        sheet = null
+        vm.changeAnimationAssist(false)
+        keepFlipBook()
+    }
+
+    /**
+     * A new flip book of the picture at [uri] (its one layer page 1), made a flip book before the
+     * drawing screen shows ([finishSetup], as a new flip book): whether it is being opened.
+     */
+    fun startFromPicture(uri: android.net.Uri): Boolean {
+        if (vm.opening || vm.session != null) return false
+        setupPending = true
+        vm.newFromPicture(uri)
+        return true
+    }
+
+    /** The flip book from a picture didn't open: nothing is left waiting for the next drawing opened. */
+    fun cancelSetup() {
+        if (vm.session != null) return
+        setupPending = false
+        setupLate = false
     }
 
     /** Home was tapped: playing stops; false while a movie is being saved (it can't be left then). */
@@ -404,6 +498,9 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
     }
 
     companion object {
+        /** M15: Animation Assist's own starting settings (as Redo of its step brings back): 15 a second, 12 onion skins. */
+        internal fun engineStart(a: AnimationSettings): Boolean = a.fps == 15u && a.onionFrames == 12u
+
         private const val TAG = "KidFlip"
         private const val PREFS = "kid"
         private const val FLIP_FOLDERS = "flip_book_folders"

@@ -1,8 +1,10 @@
 package io.github.drtomasito.doodleden
 
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -26,7 +28,8 @@ class MoreBrushesTest {
 
     @Test
     fun strokesAndIconsTogetherStillPickAndFitUpright() {
-        val stroke = ImageBitmap(530, 162)
+        // (made as the history strip's test makes its pictures: Compose's own ImageBitmap() fails under Robolectric)
+        val stroke: ImageBitmap = Bitmap.createBitmap(530, 162, Bitmap.Config.ARGB_8888).asImageBitmap()
         var asked = 0
         val picked = mutableListOf<String>()
         compose.setContent {

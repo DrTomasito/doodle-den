@@ -6,7 +6,7 @@
 Installs the APK, starts it, and walks its screens as a child would, with pen taps and pen strokes
 sent through adb (a pen tap that drifts a few pixels, as tools/tap.py on the laptop sends them):
 home, New drawing (one stroke), home, New drawing left untouched (it should leave no card), New
-flip book (Add Frame), the grown-ups' panel with Credits and licences (closed once with the system's
+flip book (Add Frame), the gear and the passcode (a wrong one, then 1111), the grown-ups' panel with Credits and licences (closed once with the system's
 Back and once with its own Back button), and last a New coloring picture (a box on Outline, Color,
 a scribble and Magic!, Fill and a fill tap), the heaviest for the emulator's software graphics, so
 a slow moment there never keeps the other screens from being opened (B38); before each of its
@@ -375,43 +375,44 @@ def walk() -> None:
         shot("home-after-flipbook")
     end_step()
 
-    step("Grown-ups' panel and the credits")
-    ns = nodes()
-    first = find("New drawing", ns)
-    # the app's name: the topmost text above the big buttons (held two seconds, it opens the panel)
-    above = [n for n in ns if n.text and n.pkg == PKG and first and n.bounds[3] <= first.bounds[1]]
-    title = min(above, key=lambda n: n.bounds[1]) if above else None
-    if title is None:
-        warnings.append("the app's name wasn't found on the home screen")
+    step("Grown-ups' panel (the gear and the passcode 1111) and the credits")
+    # P5: the gear asks for the passcode; a wrong one says Try again, 1111 opens the panel
+    if tap("Settings") and wait_for("Type the code", 15) is not None:
+        shot("passcode")
+        for d in "2580":
+            tap(d, 10)
+        if wait_for("Try again", 10) is None:
+            warnings.append("a wrong passcode didn't say Try again")
+        for d in "1111":
+            tap(d, 10)
     else:
-        x, y = title.centre
-        shell("input", "stylus", "swipe", str(x), str(y), str(x), str(y), "2800")
-        if wait_for("For grown-ups", 15) is None:
-            warnings.append("holding the app's name didn't open the grown-ups' panel")
-        else:
-            shot("grown-ups")
-            if tap("Credits and licences"):
-                if wait_for("Back", 20) is None:
-                    warnings.append("the credits screen didn't open")
-                else:
-                    if not wait_gone("Loading…", 30):
-                        warnings.append("the licence texts were still loading after 30 s")
-                    shot("credits")
-                    # scrolled down a long way: the list moves smoothly through the 350 KB of text
-                    for _ in range(3):
-                        shell("input", "touchscreen", "swipe", str(cx), str(h - 300), str(cx), str(300), "300")
-                        time.sleep(1)
-                    shot("credits-scrolled")
-                    # the system's Back closes it, back to the panel
-                    shell("input", "keyevent", "4")
+        warnings.append("the gear didn't open the passcode pad")
+    if wait_for("For grown-ups", 15) is None:
+        warnings.append("the gear and 1111 didn't open the grown-ups' panel")
+    else:
+        shot("grown-ups")
+        if tap("Credits and licences"):
+            if wait_for("Back", 20) is None:
+                warnings.append("the credits screen didn't open")
+            else:
+                if not wait_gone("Loading…", 30):
+                    warnings.append("the licence texts were still loading after 30 s")
+                shot("credits")
+                # scrolled down a long way: the list moves smoothly through the 350 KB of text
+                for _ in range(3):
+                    shell("input", "touchscreen", "swipe", str(cx), str(h - 300), str(cx), str(300), "300")
+                    time.sleep(1)
+                shot("credits-scrolled")
+                # the system's Back closes it, back to the panel
+                shell("input", "keyevent", "4")
+                if wait_for("For grown-ups", 15) is None:
+                    warnings.append("the system's Back didn't close the credits")
+                elif tap("Credits and licences") and wait_for("Back", 20):
+                    tap("Back")
                     if wait_for("For grown-ups", 15) is None:
-                        warnings.append("the system's Back didn't close the credits")
-                    elif tap("Credits and licences") and wait_for("Back", 20):
-                        tap("Back")
-                        if wait_for("For grown-ups", 15) is None:
-                            warnings.append("the credits' Back button didn't close them")
-            tap("Done", 15)
-            shot("home-end")
+                        warnings.append("the credits' Back button didn't close them")
+        tap("Done", 15)
+        shot("home-end")
     end_step()
 
     # last (B38): the heaviest screen for the emulator; before each step the engine is let finish

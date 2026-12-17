@@ -205,6 +205,8 @@ internal fun ColorBar(
     swatch: Dp = 52.dp,
     oneRow: Boolean = true,
     recentSlots: Int = RecentColors.DEFAULT_MAX,
+    showRecent: Boolean = true, // P5: a grown-up's settings may put the recent colours away
+    showMore: Boolean = true, // P5: and More colors
 ) {
     val gap = 8.dp
     val swatches = @Composable {
@@ -214,9 +216,9 @@ internal fun ColorBar(
     }
     val rest = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
-            Text("Recent", color = Kid.Ink.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (showRecent) Text("Recent", color = Kid.Ink.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold) // P5
             val small = swatch * 0.85f
-            for (i in 0 until recentSlots) {
+            for (i in 0 until if (showRecent) recentSlots else 0) { // P5
                 val rgb = recent.getOrNull(i)
                 if (rgb != null) {
                     Swatch(rgb, "recent ${i + 1}", swatchChosen(rgb, current), small, onPick)
@@ -224,19 +226,20 @@ internal fun ColorBar(
                     Box(Modifier.size(small).border(2.dp, Kid.Ink.copy(alpha = 0.12f), CircleShape))
                 }
             }
-            KidToolButton("More", KidGlyph.MORE_COLORS, width = 76.dp, height = swatch + 12.dp, onClick = onMore)
+            if (showMore) KidToolButton("More", KidGlyph.MORE_COLORS, width = 76.dp, height = swatch + 12.dp, onClick = onMore) // P5
         }
     }
+    val anyRest = showRecent || showMore // P5: neither, the swatches alone
     if (oneRow) {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             swatches()
-            Box(Modifier.width(2.dp).height(swatch).background(Kid.Line))
-            rest()
+            if (anyRest) Box(Modifier.width(2.dp).height(swatch).background(Kid.Line))
+            if (anyRest) rest()
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             swatches()
-            rest()
+            if (anyRest) rest()
         }
     }
 }

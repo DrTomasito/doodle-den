@@ -113,10 +113,23 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         runCatching { vm.session?.setFitInsets(i.left, i.top, i.right, i.bottom) }
     }
 
-    /** The whole canvas fitted into the free area again: settling into place if [animated], else at once. */
-    fun refit(animated: Boolean) {
+    /** P4 (B10): the drawing last fitted, and the display's way up then (`Surface.ROTATION_*`). */
+    private var fittedTurn: Pair<CanvasSession, Int>? = null
+
+    /**
+     * The whole canvas fitted into the free area again: settling into place if [animated], else at once.
+     * P4 (B10): with the display's way up now ([rotation]), a turn of the tablet since the last fit
+     * of this drawing is undone first, so the picture turns with the screen and stays upright to
+     * the child (a turn he made himself with two fingers is kept).
+     */
+    fun refit(animated: Boolean, rotation: Int? = null) {
         val s = vm.session ?: return
         keepClear()
+        if (rotation != null) { // P4
+            val was = fittedTurn?.takeIf { it.first === s }?.second
+            if (was != null && was != rotation) runCatching { s.followScreenTurn(0f, 0f, KidFit.turnUndone(was, rotation)) }
+            fittedTurn = s to rotation
+        }
         if (animated) {
             vm.settleToFit()
         } else {

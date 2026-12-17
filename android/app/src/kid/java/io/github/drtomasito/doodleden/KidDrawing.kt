@@ -84,12 +84,13 @@ internal fun KidDrawing(engine: KidEngine) {
     }
     // fitted again as the room changes: the drawing opened, the trays hidden or shown, the tablet turned
     var fittedWithTrays by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(insets) {
+    val rotation = rememberDisplayRotation() // P4: the display's way up, for turning the tablet (B10)
+    LaunchedEffect(insets, rotation) {
         val now = insets ?: return@LaunchedEffect
         // (the bars settle first: the room is read once they stay put)
         delay(FIT_SETTLE_MS)
         engine.fitInside(now)
-        engine.refit(animated = fittedWithTrays != null && fittedWithTrays != trays)
+        engine.refit(animated = fittedWithTrays != null && fittedWithTrays != trays, rotation = rotation) // P4: rotation
         fittedWithTrays = trays
     }
 

@@ -41,4 +41,16 @@ object KidFit {
         }
         return FitInsets(l, t, r, b)
     }
+
+    /**
+     * P4 (bug B10): the turn (radians, as `followScreenTurn` takes it) that undoes what ProCraft
+     * does to the view as the display turns from way up [from] to [to] (`Surface.ROTATION_0` to
+     * `ROTATION_270`, quarter turns): ProCraft keeps the canvas fixed to the glass, turning the view
+     * a quarter the other way for each quarter the display turns; the kid's drawing turns with the
+     * screen instead, so it stays upright to him. The shorter way round (a half turn: +π).
+     */
+    fun turnUndone(from: Int, to: Int): Float {
+        val quarters = Math.floorMod(to - from, 4).let { if (it == 3) -1 else it }
+        return (quarters * Math.PI / 2).toFloat()
+    }
 }

@@ -154,6 +154,9 @@ object PuppetPlay {
             move.end != SmoothEnd.ONCE || moreLaps -> order[0]
             else -> null
         }
+        if (next != null && move.curve && move.smooth == Smooth.LITTLE) { // A3: one flowing curve through the frames
+            return PuppetGlide.through(puppet, move, order, k, lap, moreLaps, (local - start) / frame.length)
+        }
         val amount = if (next == null) 0f else ease(move.smooth, (local - start) / frame.length)
         val to = next?.let { move.frames[it].pose } ?: frame.pose
         return blend(puppet, frame.pose, to, amount)

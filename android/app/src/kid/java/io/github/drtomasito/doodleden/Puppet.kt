@@ -257,6 +257,12 @@ data class Move(
     val frames: List<MoveFrame>,
     val end: SmoothEnd = SmoothEnd.LOOP,
     val smooth: Smooth = Smooth.LITTLE,
+    /**
+     * A3: with Smooth "A little", glide through the frames in one flowing curve (PuppetGlide), not
+     * easing to a stop at each one: a frame that turns a bone back the way it came is still a stop.
+     * The ready-made moves use it. Written to a file only when true; a file without it reads false.
+     */
+    val curve: Boolean = false,
 ) {
     fun toJson(): String = JsText.write(PuppetFiles.moveJs(this))
 
@@ -484,6 +490,7 @@ internal object PuppetFiles {
         "skeleton" to Js.Str(m.skeleton.id),
         "end" to Js.Str(endId(m.end)),
         "smooth" to Js.Str(m.smooth.name.lowercase()),
+        "curve" to (if (m.curve) Js.Bool(true) else null), // A3
         "frames" to Js.Arr(
             m.frames.map { fr ->
                 Js.obj(
@@ -524,6 +531,7 @@ internal object PuppetFiles {
         },
         end = endOf(f.str("end", "loop")),
         smooth = smoothOf(f.str("smooth", "little")),
+        curve = f.bool("curve", false), // A3
     )
 
     // ---- movie ----

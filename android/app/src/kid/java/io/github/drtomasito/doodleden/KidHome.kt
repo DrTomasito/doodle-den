@@ -135,6 +135,15 @@ internal fun KidHome(engine: KidEngine) {
                 deleting = a
             },
             onClose = { menuFor = null },
+            // M15: a new flip book from a copy of its picture (KidFlipFrom.kt); not on a flip book
+            onFlipBook = if (FlipEverywhere.menuOffered(engine.flip.isFlipBookFolder(a.dir.name))) {
+                {
+                    menuFor = null
+                    engine.flip.from.fromArtwork(a)
+                }
+            } else {
+                null
+            },
         )
     }
     deleting?.let { a ->
@@ -227,12 +236,13 @@ internal fun thumbnailTurns(width: Int, height: Int, ratio: Float, turns: Int): 
     return if (lying == (ratio > 1f)) 0 else q
 }
 
-/** What can be done with a drawing: copy it, or delete it (asked first). */
+/** What can be done with a drawing: copy it, make a flip book of it (M15, if [onFlipBook]), or delete it (asked first). */
 @Composable
-internal fun DrawingMenu(onCopy: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
+internal fun DrawingMenu(onCopy: () -> Unit, onDelete: () -> Unit, onClose: () -> Unit, onFlipBook: (() -> Unit)? = null) {
     KidSheet(onDismiss = onClose) {
         Text("This drawing", color = Kid.Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         KidWideButton("Make a copy", KidGlyph.COPY, Kid.Button, Kid.Ink, Modifier.width(300.dp), height = 72.dp, onClick = onCopy)
+        if (onFlipBook != null) MakeFlipBookItem(onFlipBook) // M15
         KidWideButton("Delete", KidGlyph.TRASH, Kid.Danger, Color.White, Modifier.width(300.dp), height = 72.dp, onClick = onDelete)
         KidWideButton("Close", KidGlyph.CLOSE, Kid.Button, Kid.Ink, Modifier.width(300.dp), height = 72.dp, onClick = onClose)
     }

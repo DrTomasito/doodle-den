@@ -43,6 +43,7 @@ fun KidRoot(vm: CanvasViewModel) {
         CharacterPicker(engine.character) // M12: New character's skeleton tiles, over the home screen
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
+        if (engine.flip.from.making) KidBusy("Making your flip book…") // M15: a flip book from a copy of a picture (KidFlipFrom.kt)
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }
         if (engine.cantSaveToLeave) CantSaveQuestion(onStay = engine::stayUnsaved, onLeave = engine::leaveWithoutSaving)
         KidMessage(engine.message, onGone = engine::clearMessage)

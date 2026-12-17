@@ -119,6 +119,19 @@ object ColoringRules {
     const val MAGIC_FAILED = "Oops, the magic didn't work. Try again."
     // M7 end
 
+    // M14: Snip
+    /** Whether the Snip button shows: on the Outline layer (it trims the Outline's lines). */
+    fun snipOffered(current: ColoringLayer?): Boolean = current == ColoringLayer.OUTLINE
+
+    /** Whether Snip is at work (the pen snips, and draws nothing): chosen, and on the Outline. */
+    fun snipOn(chosen: Boolean, current: ColoringLayer?): Boolean = chosen && snipOffered(current)
+
+    /** What is said after a snip took [pieces] of line (-1: it failed): nothing unless it failed (a swipe that hit no line says nothing). */
+    fun snipSaid(pieces: Int): String? = if (pieces < 0) SNIP_FAILED else null
+
+    const val SNIP_FAILED = "Oops, the snip didn't work. Try again."
+    // M14 end
+
     // polish: Fill and Stay inside, tapped. Fill is left by tapping it again or Stay inside, and
     // painting goes back to the brush in use before Fill.
 

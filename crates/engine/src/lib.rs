@@ -50,6 +50,8 @@ pub mod quickshape;
 pub mod reference_window;
 pub mod scribble;
 pub mod selection;
+// Snip (kid app, M14)
+pub mod snip;
 mod shared_list;
 pub mod sqlite;
 mod stock_spectra;

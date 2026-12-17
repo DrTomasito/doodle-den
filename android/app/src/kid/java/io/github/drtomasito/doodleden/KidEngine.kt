@@ -50,6 +50,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val history = KidHistory(vm, this) // M6: the history strip's pictures, and going back to one (KidHistory.kt)
 
     val comic = KidComic(vm, this, app) // M11: comic pages, their panels and speech bubbles (KidComic.kt)
+    val character = KidCharacter(vm, this, app) // M12: Character mode, a character drawn in parts (KidCharacter.kt)
     val game = KidGame(vm, this, app) // M13: the two-tablet drawing game (KidGame.kt)
 
     /** The app's name as the tablet shows it (given at build time). */
@@ -72,6 +73,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
      * that size changes (opened, the tablet turned).
      */
     fun canvasView(context: Context): View = CanvasSurfaceView(context, vm).also { view ->
+        view.setOnTouchListener(coloring.snipTouch) // M14: while Snip is at work the pen snips instead of drawing
         view.holder.addCallback(object : SurfaceHolder.Callback {
             private var width = 0
             private var height = 0
@@ -181,6 +183,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         prefs.edit().remove(photoKey(a.dir.name)).apply()
         flip.forget(a.dir.name) // flip book: its gallery badge goes with it
         comic.forget(a.dir.name) // M11: and a comic's
+        character.forget(a.dir.name) // M12: its badge and skeleton too
         vm.deleteArtwork(a)
     }
 
@@ -190,11 +193,13 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
     val canRedo: Boolean get() = vm.canRedo
 
     fun undo() {
+        if (character.undo()) return history.poke() // M12: in a character a part switch goes back with its stroke
         if (!comic.undo()) coloring.undo() // M2: in a coloring picture a layer switch goes back with its stroke; M11: a comic's bubble in one tap
         history.poke() // M6: the strip follows at once
     }
 
     fun redo() {
+        if (character.redo()) return history.poke() // M12
         if (!comic.redo()) coloring.redo() // M2; M11
         history.poke() // M6
     }

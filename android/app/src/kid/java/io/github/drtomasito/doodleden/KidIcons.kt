@@ -30,6 +30,7 @@ enum class KidGlyph {
     DRAWING, FLIP_BOOK, SCAN,
     HISTORY, // M6: a clock with an arrow going back round it
     COMIC, // M11: a page of panels with a speech bubble
+    CHARACTER, // M12: a little mannequin (CharacterScreens.kt)
     TOGETHER, // M13: two pencils drawing on one sheet (GameScreens.kt)
 }
 
@@ -294,6 +295,7 @@ fun DrawScope.drawGlyph(glyph: KidGlyph, ink: Color, paint: Color) {
         }
         KidGlyph.HISTORY -> historyClock(ink, line) // M6
         KidGlyph.COMIC -> drawComicGlyph(ink, paint) // M11 (ComicScreens.kt)
+        KidGlyph.CHARACTER -> drawCharacterGlyph(ink, paint) // M12
         KidGlyph.TOGETHER -> drawTogether(ink, paint, line) // M13
         KidGlyph.EYE, KidGlyph.EYE_HIDDEN -> {
             val eye = Path().apply {

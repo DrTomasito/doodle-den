@@ -107,11 +107,11 @@ object PuppetSkeletons {
         BoneSpec(ARM_LEFT_LOWER, ARM_LEFT_UPPER, 90f, Limit(-150f, 0f), g(0.695f, 0.45f), g(0.76f, 0.57f), bend = -1),
         BoneSpec(ARM_RIGHT_UPPER, BODY, 90f, Limit(110f, 355f), g(0.37f, 0.33f), g(0.305f, 0.45f)),
         BoneSpec(ARM_RIGHT_LOWER, ARM_RIGHT_UPPER, 90f, Limit(0f, 150f), g(0.305f, 0.45f), g(0.24f, 0.57f), bend = 1),
-        // Legs swing out to nearly level, a little across. Knees bend the other way from elbows:
-        // with the thigh lifted out, the shin hangs down (a march, a squat).
-        BoneSpec(LEG_LEFT_UPPER, BODY, 90f, Limit(80f, 210f), g(0.56f, 0.60f), g(0.575f, 0.76f)),
+        // Legs swing out well past level (a karate kick to the side), a little across. Knees bend
+        // the other way from elbows: with the thigh lifted out, the shin hangs down (a march, a squat).
+        BoneSpec(LEG_LEFT_UPPER, BODY, 90f, Limit(35f, 210f), g(0.56f, 0.60f), g(0.575f, 0.76f)),
         BoneSpec(LEG_LEFT_LOWER, LEG_LEFT_UPPER, 90f, Limit(0f, 150f), g(0.575f, 0.76f), g(0.59f, 0.92f), bend = 1),
-        BoneSpec(LEG_RIGHT_UPPER, BODY, 90f, Limit(150f, 280f), g(0.44f, 0.60f), g(0.425f, 0.76f)),
+        BoneSpec(LEG_RIGHT_UPPER, BODY, 90f, Limit(150f, 325f), g(0.44f, 0.60f), g(0.425f, 0.76f)),
         BoneSpec(LEG_RIGHT_LOWER, LEG_RIGHT_UPPER, 90f, Limit(-150f, 0f), g(0.425f, 0.76f), g(0.41f, 0.92f), bend = -1),
     ) + tail(g(0.58f, 0.58f), g(0.84f, 0.68f), 21f, Limit(21f, 201f))
 

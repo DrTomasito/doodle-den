@@ -7,7 +7,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
@@ -142,7 +141,7 @@ class PuppetStore(val root: File) {
          * the joints he placed by hand. Not on the main thread.
          */
         fun make(layerFiles: List<File>, skeleton: Skeleton, width: Int, height: Int, id: String, drawing: String, before: Puppet? = null): PuppetMade {
-            val start = SystemClock.elapsedRealtime()
+            val start = System.nanoTime()
             val cell = AlphaGrid.cellFor(width, height)
             val measured = LinkedHashMap<String, MeasuredLayer>()
             for (f in layerFiles) {
@@ -157,7 +156,7 @@ class PuppetStore(val root: File) {
             }
             val made = make(measured, skeleton, width, height, id, drawing, before)
             if (made is PuppetMade.Ok) {
-                val ms = SystemClock.elapsedRealtime() - start
+                val ms = (System.nanoTime() - start) / 1_000_000
                 Log.i(TAG, "layers read and rigged in $ms ms (${measured.size} layers)")
                 return PuppetMade.Ok(made.loaded, made.rules, ms)
             }
@@ -166,7 +165,7 @@ class PuppetStore(val root: File) {
 
         /** A puppet from layers already [measured] (layer name to its grid and cut-out paint). */
         fun make(measured: Map<String, MeasuredLayer>, skeleton: Skeleton, width: Int, height: Int, id: String, drawing: String, before: Puppet? = null): PuppetMade {
-            val start = SystemClock.elapsedRealtime()
+            val start = System.nanoTime()
             val rigged = PuppetRig.rig(skeleton, width, height, measured.mapValues { it.value.grid }, id, drawing, before)
             if (rigged !is RigResult.Rigged) return PuppetMade.NoBody
             val pictures = HashMap<String, Bitmap>()
@@ -186,7 +185,7 @@ class PuppetStore(val root: File) {
                 boxes[piece.name] = cut.first
             }
             val puppet = rigged.puppet.copy(parts = rigged.puppet.parts.filter { it.layer in boxes }.map { it.copy(box = boxes.getValue(it.layer)) })
-            return PuppetMade.Ok(LoadedPuppet(puppet, pictures), rigged.rules, SystemClock.elapsedRealtime() - start)
+            return PuppetMade.Ok(LoadedPuppet(puppet, pictures), rigged.rules, (System.nanoTime() - start) / 1_000_000)
         }
 
         /**

@@ -258,12 +258,15 @@ object PuppetRig {
             return if (slice.isNotEmpty()) mean(slice) else a + d * t
         }
 
-        /** Where a limb drawn in one piece bends: where its middle line is furthest from straight, else halfway (Bone-2D's `bend`). */
-        fun bend(a: PuppetPoint, b: PuppetPoint): PuppetPoint {
+        /**
+         * Where a limb drawn in one piece bends: where its middle line is furthest from straight,
+         * else (drawn straight) a share [straight] of the way along (Bone-2D's `bend`, which takes halfway).
+         */
+        fun bend(a: PuppetPoint, b: PuppetPoint, straight: Float = 0.5f): PuppetPoint {
             val length = a.distanceTo(b)
             if (length < 1e-3f) return a
             val u = (b - a) * (1f / length)
-            var best = middleAt(a, b, 0.5f)
+            var best = middleAt(a, b, straight)
             var furthest = length * 0.08f
             var t = 0.3f
             while (t <= 0.701f) {
@@ -448,7 +451,7 @@ object PuppetRig {
             // (a)
             val shared = child.cells.filter { it in body.set }
             if (shared.size >= 3) {
-                val o = child.meanOf(shared)
+                val o = onMiddleLine(child, child.meanOf(shared), meets)
                 if (o.distanceTo(meets) <= reachLimit && !absurd(o, child)) return o to JointRule.OVERLAP
             }
             // (b)
@@ -456,6 +459,23 @@ object PuppetRig {
             if (gap <= max(0.5f * child.length(), 0.06f * guideSide) && !absurd(meets, child)) return meets to JointRule.NEARER_END
             // (c)
             return mannequin to JointRule.MANNEQUIN
+        }
+
+        /**
+         * [p] moved onto a long child's middle line near its end [meets] (the middle of an overlap
+         * lies inside the body, off the limb's line; the joint belongs on it). A round child: [p].
+         */
+        fun onMiddleLine(child: Shape, p: PuppetPoint, meets: PuppetPoint): PuppetPoint {
+            if (!child.long) return p
+            val reach = 0.35f * child.length()
+            val near = child.points.filter { it.distanceTo(meets) <= reach }
+            if (near.size < 3) return p
+            val d = Shape.mean(near) - meets
+            val l = d.length
+            if (l < child.cell) return p
+            val u = d * (1f / l)
+            val along = max(0f, (p.x - meets.x) * u.x + (p.y - meets.y) * u.y)
+            return meets + u * along
         }
 
         /** The child's end that meets the body: of a long part, the end of its two nearer the body; of a round one, the edge nearest the body. */
@@ -501,7 +521,10 @@ object PuppetRig {
             val (j, rule) = attach(shape, upper)
             rules[upper] = rule
             val t = sensible(j, farEnd(shape, j, guide[lower]?.tip ?: j), upper, shape.cell)
-            val e = shape.bend(j, t)
+            // drawn straight, it bends where the mannequin's does, in proportion
+            val gu = guide[upper]?.let { it.joint.distanceTo(it.tip) } ?: 1f
+            val gl = guide[lower]?.let { it.joint.distanceTo(it.tip) } ?: 1f
+            val e = shape.bend(j, t, (gu / (gu + gl)).coerceIn(0.3f, 0.7f))
             bone(upper, j, e)
             bone(lower, e, t)
         }

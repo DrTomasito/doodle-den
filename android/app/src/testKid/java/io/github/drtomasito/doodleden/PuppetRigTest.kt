@@ -371,7 +371,9 @@ class PuppetRigTest {
             for (b in r.puppet.bones) {
                 if (b.name == PuppetSkeletons.BODY) continue
                 val g = guide.getValue(b.name)
-                near("$skeleton ${b.name} joint", g.joint, b.joint, at.side * 0.06f)
+                // (a four-leg pair drawn touching is one leg, so its joints are a looser fit)
+                val within = if (skeleton == Skeleton.FOUR_LEGS) 0.06f else 0.035f
+                near("$skeleton ${b.name} joint", g.joint, b.joint, at.side * within)
             }
             // (the guide's two front legs, and its two back legs, touch: each pair is one piece, so one leg)
             val pairs = setOf(PuppetSkeletons.FRONT_LEG_2_UPPER, PuppetSkeletons.FRONT_LEG_2_LOWER, PuppetSkeletons.BACK_LEG_2_UPPER, PuppetSkeletons.BACK_LEG_2_LOWER)

@@ -41,6 +41,7 @@ pub mod native;
 pub mod outline;
 pub mod outside;
 pub mod palette;
+pub mod pockets;
 pub mod par;
 pub mod plist;
 pub mod preview;

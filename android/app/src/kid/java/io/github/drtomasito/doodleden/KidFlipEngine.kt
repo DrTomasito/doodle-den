@@ -354,6 +354,7 @@ class KidFlipEngine(private val vm: CanvasViewModel, context: Context) {
      * video's order (there and back once with Ping-Pong, a held frame shown again; polish 2, B17).
      */
     private fun saveGif(s: CanvasSession, dir: File, w: Int, h: Int, fps: Int, pingPong: Boolean, now: Long, label: String): Boolean {
+        if (smooth.level != Smooth.OFF) return smooth.saveGif(dir, w, h, fps, pingPong, now, label) // P4: with the in-betweens (B36)
         val order = FlipBook.movieOrder(s.animationPlayOrder().map { it.toInt() }, pingPong)
         if (order.isEmpty()) return false
         val file = File(dir, "flip-${System.nanoTime()}.gif")

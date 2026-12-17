@@ -119,6 +119,22 @@ object SmoothPlay {
         return smooth.inbetweens.coerceAtMost(fit).coerceAtLeast(0)
     }
 
+    /**
+     * The most pictures a second a saved GIF has (P4, B36): past it, fewer in-betweens. Lower than
+     * the video's, so the GIF stays a sensible size, and every picture shows for 2 hundredths of a
+     * second or more (some viewers slow quicker GIFs down).
+     */
+    const val GIF_MOST_FPS = 36
+
+    /** The longest side of a saved GIF with in-betweens (P4): it has up to 4 times the pictures. */
+    const val GIF_SIDE = 960
+
+    /** How many in-betweens a saved GIF at [fps] drawings a second has for [smooth]: as many as fit under [GIF_MOST_FPS]. */
+    fun gifInbetweens(fps: Int, smooth: Smooth): Int {
+        val fit = GIF_MOST_FPS / fps.coerceAtLeast(1) - 1
+        return smooth.inbetweens.coerceAtMost(fit).coerceAtLeast(0)
+    }
+
     /** The most memory (bytes) the pictures read for playing smoothly take: past it they are smaller. */
     const val PICTURES_MOST = 160e6
 

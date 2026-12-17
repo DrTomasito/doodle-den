@@ -29,6 +29,7 @@ use std::collections::HashMap;
 
 use crate::fill;
 use crate::gaps::Closer;
+use crate::pockets;
 
 /// The threshold a shape is flooded at (0..1): the one a dropped colour fills with until it is slid.
 const THRESHOLD: f32 = 0.5;
@@ -110,8 +111,55 @@ pub fn magic(lines: &[u8], paint: &mut [u8], width: u32, height: u32, gap: u32) 
     if filled == 0 {
         return nothing;
     }
+    colour_pockets(&shapes, &mut colours, gap);
     let changed = fill_shapes(&shapes, lines, paint, &colours);
     Magic { filled: u32::try_from(filled).unwrap_or(u32::MAX), changed }
+}
+
+/// Each pocket (see [`crate::pockets`]: a shape with no room, off the page, no bigger than the gap's
+/// square) with no colour of its own in `colours` takes the colour of the shape it shares the
+/// longest edge with, so no white speck is left where lines cross or nearly meet (bug B34).
+fn colour_pockets(shapes: &Shapes, colours: &mut [Option<[u8; 3]>], gap: u32) {
+    let most = pockets::most(gap);
+    let count = shapes.count();
+    if most == 0 || colours.len() < count {
+        return;
+    }
+    let mut size = vec![0usize; count];
+    for &s in &shapes.shape {
+        if let Some(n) = size.get_mut(s as usize) {
+            *n += 1;
+        }
+    }
+    let pocket: Vec<bool> = (0..count).map(|s| !shapes.roomy[s] && !shapes.outside[s] && size[s] <= most).collect();
+    // the pixels of each pocket with no colour of its own
+    let mut at: Vec<Option<usize>> = vec![None; count];
+    let mut pixels: Vec<(u32, Vec<usize>)> = Vec::new();
+    for (i, &s) in shapes.shape.iter().enumerate() {
+        let Some(&true) = pocket.get(s as usize) else { continue };
+        if colours[s as usize].is_some() {
+            continue;
+        }
+        let k = *at[s as usize].get_or_insert_with(|| {
+            pixels.push((s, Vec::new()));
+            pixels.len() - 1
+        });
+        pixels[k].1.push(i);
+    }
+    let whose = |i: usize| {
+        let s = shapes.shape[i];
+        (s != NONE && !pocket[s as usize]).then_some(s)
+    };
+    let mut given = Vec::new();
+    for (s, px) in &pixels {
+        let colour = pockets::neighbour(px, shapes.width, shapes.height, gap, &whose).and_then(|n| colours[n as usize]);
+        if let Some(colour) = colour {
+            given.push((*s, colour));
+        }
+    }
+    for (s, colour) in given {
+        colours[s as usize] = Some(colour);
+    }
 }
 
 /// `lines` (premultiplied RGBA8, `width` x `height`) split into shapes, gaps up to `gap` pixels

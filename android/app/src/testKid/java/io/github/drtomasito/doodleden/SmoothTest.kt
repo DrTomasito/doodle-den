@@ -128,6 +128,18 @@ class SmoothTest {
         assertEquals(listOf(0, 1, 2).map { SmoothMix(it, it, 0f) }, SmoothPlay.movie(listOf(0, 1, 2), 0, true))
     }
 
+    /** P4 (B36): the saved GIF's in-betweens, fewer than the video's so it stays a sensible size. */
+    @Test
+    fun aSavedGifHasNoMoreThanThirtySixPicturesASecond() {
+        assertEquals(2, SmoothPlay.gifInbetweens(12, Smooth.LOT))
+        assertEquals(3, SmoothPlay.gifInbetweens(6, Smooth.LOT))
+        assertEquals(1, SmoothPlay.gifInbetweens(18, Smooth.LOT))
+        assertEquals(1, SmoothPlay.gifInbetweens(12, Smooth.LITTLE))
+        assertEquals(0, SmoothPlay.gifInbetweens(12, Smooth.OFF))
+        assertEquals(0, SmoothPlay.gifInbetweens(24, Smooth.LOT))
+        for (fps in listOf(6, 12, 18, 24, 30)) assertTrue(fps * (SmoothPlay.gifInbetweens(fps, Smooth.LOT) + 1) <= SmoothPlay.GIF_MOST_FPS)
+    }
+
     @Test
     fun aSavedVideoHasNoMoreThanSixtyPicturesASecond() {
         assertEquals(3, SmoothPlay.videoInbetweens(12, Smooth.LOT))

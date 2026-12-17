@@ -9553,6 +9553,39 @@ fn a_private_picture_shows_on_the_canvas_but_not_in_the_thumbnail() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The picture without its private layers is read at the canvas's own size, past the 2048 a
+/// thumbnail stops at (the kid edition's Save to Photos with its Sketch left out, bug B33): the
+/// private layer left out, the rest as the canvas shows it, the canvas and its undo unchanged.
+#[test]
+fn the_picture_without_private_layers_is_full_size() {
+    let side = 2100;
+    let Some(s) = session(side, 256) else { return };
+    let photo = crate::layers::ThumbnailImage { width: side, height: side, rgba: [255, 0, 0, 255].repeat((side * side) as usize) };
+    s.insert_image(photo, true).unwrap();
+    s.add_layer();
+    s.set_color(0.0, 0.0, 1.0);
+    s.set_brush_size(0.3);
+    // (a stroke along the bottom of the 256-point window: window points, not canvas pixels)
+    s.stroke_begin(PointerKind::Finger, vec![sample(20.0, 236.0, 0.0)]);
+    s.stroke_add(vec![sample(236.0, 236.0, 40.0)]);
+    s.stroke_end(vec![]);
+    let shot = s.picture_without_private_layers().unwrap();
+    assert_eq!((shot.width, shot.height), (side, side));
+    // (read once the stroke is laid: reading it again makes no step)
+    let edits = s.edits();
+    assert!(s.picture_without_private_layers().is_some());
+    assert_eq!(s.edits(), edits, "no step made");
+    let at = |x: u32, y: u32| {
+        let i = ((y * side + x) * 4) as usize;
+        [shot.rgba[i], shot.rgba[i + 1], shot.rgba[i + 2]]
+    };
+    assert!(at(1050, 1050).iter().all(|&v| v > 235), "the private picture left out: {:?}", at(1050, 1050));
+    assert!(shot.rgba.chunks(4).any(|p| p[2] > 200 && p[0] < 60 && p[1] < 60), "the stroke shows");
+    assert_eq!(pixel(&s, 1050, 1050), [255, 0, 0, 255], "the canvas still shows it");
+    // a thumbnail still stops at 2048
+    assert_eq!(s.time_lapse_frame(4096).map(|t| t.width), Some(2048));
+}
+
 /// A time-lapse frame is read back at the size frames are kept, whatever the video's, and kept by
 /// the core itself: after each stroke it moves a few MB, not dozens (a frame the video's size
 /// went to the app and back, and had the page faults of a tablet's drawing at 60 000 a second).
@@ -12418,6 +12451,49 @@ fn layers_export_as_animations() {
     s.export_apng(path("a.png"), 0, 15.0, false).unwrap();
     let png = std::fs::read(dir.join("a.png")).unwrap();
     assert!(png.windows(4).any(|w| w == b"acTL") && png.windows(4).any(|w| w == b"fdAT"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A GIF of mixes (a flip book played smoothly, bug B36) shows the pictures blended between the
+/// drawings, a picture listed again in a row shown on, each for its share of the time.
+#[test]
+fn a_gif_of_mixes_shows_the_pictures_blended_between_the_drawings() {
+    let Some(s) = session(40, 40) else { return };
+    s.set_brush_size(1.0);
+    s.set_color(1.0, 0.0, 0.0);
+    s.stroke_begin(PointerKind::Finger, vec![sample(20.0, 20.0, 0.0)]);
+    s.stroke_end(vec![]);
+    s.add_layer();
+    s.set_color(0.0, 0.0, 1.0);
+    s.stroke_begin(PointerKind::Finger, vec![sample(20.0, 20.0, 0.0)]);
+    s.stroke_end(vec![]);
+    assert_eq!(s.animation_frame_count(), 2);
+    let dir = std::env::temp_dir().join(format!("procraft-gif-mixed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("mixed.gif").to_string_lossy().into_owned();
+    let mix = |from, to, amount| crate::GifMix { from, to, amount };
+    // red, red half into blue, blue held for two
+    let mixes = vec![mix(0, 0, 0.0), mix(0, 1, 0.5), mix(1, 1, 0.0), mix(1, 1, 0.0)];
+    s.export_gif_mixed(path.clone(), 0, 24.0, false, mixes).unwrap();
+    let mut frames: Vec<(Vec<u8>, u32)> = Vec::new();
+    procraft_engine::gif::frames(&std::fs::read(&path).unwrap(), |canvas, ms| {
+        frames.push((canvas.to_vec(), ms));
+        true
+    });
+    assert_eq!(frames.len(), 3);
+    let middle = |f: &[u8]| {
+        let i = (20 * 40 + 20) * 4;
+        [f[i], f[i + 1], f[i + 2]]
+    };
+    let [r, g, b] = middle(&frames[0].0);
+    assert!(r > 200 && g < 50 && b < 50, "red: {:?}", [r, g, b]);
+    let [r, g, b] = middle(&frames[1].0);
+    assert!((90..170).contains(&r) && g < 50 && (90..170).contains(&b), "half way: {:?}", [r, g, b]);
+    let [r, g, b] = middle(&frames[2].0);
+    assert!(b > 200 && r < 50 && g < 50, "blue: {:?}", [r, g, b]);
+    // 24 places a second: 4, 4 and 9 hundredths (the whole a sixth of a second)
+    assert_eq!(frames.iter().map(|f| f.1).collect::<Vec<_>>(), vec![40, 40, 90]);
+    assert!(s.export_gif_mixed(path, 0, 24.0, false, vec![mix(4, 0, 0.0)]).is_err());
     std::fs::remove_dir_all(&dir).ok();
 }
 

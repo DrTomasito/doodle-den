@@ -198,11 +198,7 @@ class PuppetStore(val root: File) {
             val grid = AlphaGrid.empty(width, height, cell)
             val w = min(full.width, width)
             val h = min(full.height, height)
-            val alpha = full.extractAlpha()
-            val rowBytes = alpha.rowBytes
-            val bytes = ByteArray(rowBytes * alpha.height)
-            alpha.copyPixelsToBuffer(ByteBuffer.wrap(bytes))
-            alpha.recycle()
+            val (bytes, rowBytes) = alphaBytes(full)
             var x0 = Int.MAX_VALUE
             var y0 = Int.MAX_VALUE
             var x1 = -1
@@ -230,6 +226,29 @@ class PuppetStore(val root: File) {
             val box = PartBox(x0, y0, x1 - x0 + 1, y1 - y0 + 1)
             val picture = Bitmap.createBitmap(full, box.left, box.top, box.width, box.height)
             return MeasuredLayer(grid, box, if (picture === full) full.copy(full.config ?: Bitmap.Config.ARGB_8888, false) else picture)
+        }
+
+        /** [bmp]'s alpha, one byte a pixel, and the bytes in a row (its own alpha copy, else read a row at a time). */
+        private fun alphaBytes(bmp: Bitmap): Pair<ByteArray, Int> {
+            runCatching {
+                val alpha = bmp.extractAlpha()
+                try {
+                    val rowBytes = alpha.rowBytes
+                    val bytes = ByteArray(rowBytes * alpha.height)
+                    alpha.copyPixelsToBuffer(ByteBuffer.wrap(bytes))
+                    if (rowBytes >= bmp.width && alpha.height == bmp.height) return bytes to rowBytes
+                } finally {
+                    alpha.recycle()
+                }
+            }
+            val w = bmp.width
+            val bytes = ByteArray(w * bmp.height)
+            val row = IntArray(w)
+            for (y in 0 until bmp.height) {
+                bmp.getPixels(row, 0, w, 0, y, w, 1)
+                for (x in 0 until w) bytes[y * w + x] = (row[x] ushr 24).toByte()
+            }
+            return bytes to w
         }
 
         /**

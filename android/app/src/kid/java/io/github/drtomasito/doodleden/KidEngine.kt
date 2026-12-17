@@ -53,6 +53,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
 
     val comic = KidComic(vm, this, app) // M11: comic pages, their panels and speech bubbles (KidComic.kt)
     val character = KidCharacter(vm, this, app) // M12: Character mode, a character drawn in parts (KidCharacter.kt)
+    val puppets = KidPuppet(vm, this, app) // A2: Make it move!, the Stage, the puppets kept (KidPuppet.kt)
 
     /** The app's name as the tablet shows it (given at build time). */
     val appLabel: String = runCatching { app.applicationInfo.loadLabel(app.packageManager).toString() }.getOrDefault(PhotoNames.FALLBACK_FOLDER)
@@ -198,6 +199,7 @@ class KidEngine(private val vm: CanvasViewModel, context: Context) {
         flip.forget(a.dir.name) // flip book: its gallery badge goes with it
         comic.forget(a.dir.name) // M11: and a comic's
         character.forget(a.dir.name) // M12: its badge and skeleton too
+        puppets.forget(a.dir.name) // A2: and its puppet
         vm.deleteArtwork(a)
     }
 

@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.dp
 
 /** A character's bar (nothing for any other drawing): a column, or a strip if [horizontal]. */
 @Composable
-internal fun CharacterBar(character: KidCharacter, modifier: Modifier = Modifier, horizontal: Boolean = false) {
+internal fun CharacterBar(character: KidCharacter, modifier: Modifier = Modifier, horizontal: Boolean = false, onMove: (() -> Unit)? = null) { // A2: onMove
     val p = character.picture ?: return
     CharacterPanel(
         skeleton = p.skeleton,
@@ -57,16 +57,17 @@ internal fun CharacterBar(character: KidCharacter, modifier: Modifier = Modifier
         onGuide = character::toggleGuide,
         modifier = modifier,
         horizontal = horizontal,
+        onMove = onMove, // A2
     )
 }
 
 /** A character's bar as a strip, centred, for the drawing screen's bottom column while the tablet is upright. */
 @Composable
-internal fun CharacterStrip(character: KidCharacter) {
+internal fun CharacterStrip(character: KidCharacter, onMove: (() -> Unit)? = null) { // A2: onMove
     if (character.picture == null) return
     Column {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            CharacterBar(character, horizontal = true)
+            CharacterBar(character, horizontal = true, onMove = onMove) // A2
         }
         Spacer(Modifier.height(10.dp))
     }
@@ -114,6 +115,7 @@ internal fun CharacterPanel(
     onGuide: () -> Unit,
     modifier: Modifier = Modifier,
     horizontal: Boolean = false,
+    onMove: (() -> Unit)? = null, // A2: Make it move! (PuppetStage.kt), first in the bar
 ) {
     val parts = CharacterRules.parts(skeleton)
     val gap = ColoringBarSizes.GAP.dp
@@ -152,6 +154,7 @@ internal fun CharacterPanel(
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(gap), verticalAlignment = Alignment.CenterVertically) {
+                        if (onMove != null) MakeItMoveButton(CharacterBarSizes.STRIP_PART.dp + CharacterBarSizes.EYE.dp, 72.dp, onMove) // A2
                         faces(CharacterBarSizes.STRIP_TOOL.dp, 72.dp)
                         Box(Modifier.width(2.dp).height(56.dp).background(Kid.Line))
                         guide(CharacterBarSizes.STRIP_PART.dp, 72.dp, CharacterBarSizes.STRIP_INNER_GAP.dp)
@@ -162,13 +165,14 @@ internal fun CharacterPanel(
         return
     }
     BoxWithConstraints(modifier) {
-        val rowHeight = ColoringBarSizes.buttonHeight(maxHeight.value, CharacterBarSizes.columnRows(parts.size, facesOpen)).dp
+        val rowHeight = ColoringBarSizes.buttonHeight(maxHeight.value, CharacterBarSizes.columnRows(parts.size, facesOpen) + (if (onMove != null) 1 else 0)).dp // A2: a row for Make it move!
         KidPanel {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (onMove != null) MakeItMoveButton(CharacterBarSizes.COLUMN.dp, rowHeight, onMove) // A2
                 for (part in parts) partRow(part, CharacterBarSizes.PART.dp, rowHeight, gap)
                 Box(Modifier.width(CharacterBarSizes.COLUMN.dp).height(2.dp).background(Kid.Line))
                 faces(CharacterBarSizes.COLUMN.dp, rowHeight)

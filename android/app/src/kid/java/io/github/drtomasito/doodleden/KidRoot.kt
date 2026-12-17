@@ -35,12 +35,15 @@ fun KidRoot(vm: CanvasViewModel) {
         // M12: CharacterGate makes a new character's layers before the drawing shows
         if (engine.onCanvas) {
             ScanGate(engine.scan) { FlipGate(engine.flip) { ComicGate(engine.comic) { ColoringGate(engine.coloring) { CharacterGate(engine.character) { KidDrawing(engine) } } } } } // M11: ComicGate; M12: CharacterGate
+        } else if (engine.puppets.onStage) { // A2: the Stage, after Make it move!
+            engine.puppets.stage?.let { PuppetStage(it, onHome = engine.puppets::home, onDraw = engine.puppets::draw) }
         } else {
             KidHome(engine)
         }
         ScanFlow(engine.scan) // M4: the scanner, the camera app and the scan's preview, over the home screen
         ComicChooserFlow(engine.comic, engine.opening) // M11: a new comic's layout chooser, over the home screen
         CharacterPicker(engine.character) // M12: New character's skeleton tiles, over the home screen
+        if (engine.puppets.making) KidBusy("Getting ready…") // A2
         if (engine.opening) KidBusy("Opening…")
         if (engine.leaving) KidBusy("Saving…")
         engine.crashedDrawing?.let { CrashedQuestion(onYes = engine::openCrashedAnyway, onNo = engine::dontOpenCrashed) }

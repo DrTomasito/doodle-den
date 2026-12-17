@@ -37,6 +37,7 @@ import io.github.artcraftandroid.procraft.canvas.CanvasViewModel
 import io.github.artcraftandroid.procraft.canvas.VideoWriter
 import io.github.artcraftandroid.procraft.core.AnimationPlayback
 import io.github.artcraftandroid.procraft.core.CanvasSession
+import io.github.artcraftandroid.procraft.core.GifMix
 import java.io.File
 import java.nio.ByteBuffer
 import java.util.TimeZone
@@ -274,6 +275,29 @@ class KidSmooth(private val vm: CanvasViewModel, context: Context) {
         } finally {
             read.values.forEach { it.recycle() }
             frame.recycle()
+            file.delete()
+        }
+    }
+
+    /**
+     * P4 (bug B36): the flip book's animated GIF with the in-betweens, into the pictures (as
+     * KidFlipEngine saves it without them): the engine draws each drawing and blends the pictures
+     * between them as [saveVideo] does, at most [SmoothPlay.GIF_MOST_FPS] pictures a second and
+     * [SmoothPlay.GIF_SIDE] pixels a side, so the file stays a sensible size.
+     */
+    internal fun saveGif(dir: File, cw: Int, ch: Int, fps: Int, pingPong: Boolean, now: Long, label: String): Boolean {
+        val s = vm.session ?: return false
+        val order = FlipBook.movieOrder(s.animationPlayOrder().map { it.toInt() }, pingPong)
+        if (order.isEmpty()) return false
+        val inbetweens = SmoothPlay.gifInbetweens(fps, level)
+        val mixes = SmoothPlay.movie(order, inbetweens, wraps = end != SmoothEnd.ONCE)
+        val side = minOf(FlipBook.movieSide(cw, ch), SmoothPlay.GIF_SIDE)
+        val file = File(dir, "flip-${System.nanoTime()}.gif")
+        try {
+            s.exportGifMixed(file.path, side.toUInt(), fps.toFloat() * (inbetweens + 1), true, mixes.map { GifMix(it.from.toUInt(), it.to.toUInt(), it.amount) })
+            if (!file.isFile || file.length() == 0L) return false
+            return KidPhotos.insertMedia(app, file, MovieNames.fileName(now, "gif", TimeZone.getDefault()), "image/gif", MovieNames.gifPath(label), now, video = false) != null
+        } finally {
             file.delete()
         }
     }

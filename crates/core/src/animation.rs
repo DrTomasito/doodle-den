@@ -202,6 +202,26 @@ impl CanvasSession {
         run.end(made, |_| crate::project::file_said(&path))
     }
 
+    /// The played frames as an animated GIF at `path` with pictures blended between them: each of
+    /// `mixes` is one picture, shown for 1/`fps` seconds (the same picture again in a row: shown
+    /// on), frame `from` (as `animation_frame` numbers them) with frame `to` laid over it `amount`
+    /// (0..1) of the way, as a flip book played smoothly shows them (the kid edition's Smooth, bug
+    /// B36). With the background, a palette for each picture, scaled to fit `max_side` (0: full
+    /// size). Each frame is drawn once (again past the last few). A mix with `from` past the frames is left out, `to` past them shows `from`
+    /// alone; none left is an error.
+    pub fn export_gif_mixed(
+        &self,
+        path: String,
+        max_side: u32,
+        fps: f32,
+        dither: bool,
+        mixes: Vec<GifMix>,
+    ) -> Result<(), MobileError> {
+        let run = self.begin_export("animated GIF");
+        let made = self.write_gif_mixed(&run, &mixes, &path, max_side, fps, dither);
+        run.end(made, |_| crate::project::file_said(&path))
+    }
+
     /// The animation as a looping animated PNG at `path`, `fps` frames a second, scaled to fit
     /// `max_side` (0: full size), `transparent` leaving the background out.
     pub fn export_apng(&self, path: String, max_side: u32, fps: f32, transparent: bool) -> Result<(), MobileError> {
@@ -270,6 +290,90 @@ impl CanvasSession {
         write_atomically(Path::new(path), |f| crate::storage::write(f, &bytes).map_err(|e| file_error("saving", e)))?;
         self.exported(1.0);
         Ok(())
+    }
+
+    /// [`CanvasSession::export_gif_mixed`].
+    fn write_gif_mixed(
+        &self,
+        run: &crate::export_run::ExportRun<'_>,
+        mixes: &[GifMix],
+        path: &str,
+        max_side: u32,
+        fps: f32,
+        dither: bool,
+    ) -> Result<(), MobileError> {
+        let shown = mixed_pictures(&played(&self.shared.lock().doc), mixes);
+        if shown.is_empty() {
+            return Err(file_error("saving", "there are no frames"));
+        }
+        let places: u32 = shown.iter().map(|m| m.places).sum();
+        run.say(&format!("{} pictures for {places} places, {max_side} at most", shown.len()));
+        self.exported(0.0);
+        // a palette for each picture: one shared, made from the drawings, has none of the colours
+        // blended between them
+        let mut gif: Option<GifWriter> = None;
+        let start = 0.0;
+        // the frames last drawn, kept: each blends into the next, which then shows alone
+        let mut read: Vec<(LayerId, (u32, u32, Vec<u8>))> = Vec::new();
+        let (mut next, mut few, mut place) = (0, 1, 0u32);
+        while next < shown.len() {
+            run.stage("drawing and encoding frames", format!("{} of {}", next + 1, shown.len()))?;
+            let mut frames = Vec::new();
+            for m in shown.iter().skip(next).take(few) {
+                let (w, h, rgba) = self.mixed_picture(&mut read, m, max_side)?;
+                let delay = gif_delay(place, m.places, fps);
+                place += m.places;
+                frames.push((w, h, rgba, delay));
+            }
+            next += frames.len();
+            let Some(&(w, h, ..)) = frames.first() else { break };
+            let frame_bytes = (w as usize * h as usize * 4).max(1);
+            few = (GIF_BATCH_BYTES / frame_bytes).clamp(1, procraft_engine::par::cores());
+            let writer = gif.get_or_insert_with(|| GifWriter::new(w, h));
+            let made = {
+                let writer = &*writer;
+                procraft_engine::par::side_by_side(&frames, |(_, _, rgba, delay)| writer.encoded_frame(rgba, *delay, dither))
+            };
+            for ((_, _, rgba, delay), frame) in frames.iter().zip(made) {
+                let frame = frame.unwrap_or_else(|| writer.encoded_frame(rgba, *delay, dither));
+                writer.add_encoded(&frame);
+            }
+            self.exported(start + (0.95 - start) * next as f32 / shown.len() as f32);
+        }
+        run.stage("finishing the file", "")?;
+        let bytes = gif.ok_or_else(|| file_error("saving", "there are no frames"))?.finish();
+        run.stage("writing", "")?;
+        write_atomically(Path::new(path), |f| crate::storage::write(f, &bytes).map_err(|e| file_error("saving", e)))?;
+        self.exported(1.0);
+        Ok(())
+    }
+
+    /// The picture `m` shows (straight RGBA8, with the background), its frames drawn into `read`
+    /// unless they are there already (the last few drawn kept).
+    fn mixed_picture(
+        &self,
+        read: &mut Vec<(LayerId, (u32, u32, Vec<u8>))>,
+        m: &MixedPicture,
+        max_side: u32,
+    ) -> Result<(u32, u32, Vec<u8>), MobileError> {
+        for id in [m.from, m.to] {
+            if read.iter().all(|(r, _)| *r != id) {
+                let picture = self.gif_frame(id, false, max_side, GIF_HALF_CUT)?;
+                read.push((id, picture));
+            }
+        }
+        while read.len() > MIXED_KEPT {
+            let Some(k) = read.iter().position(|(r, _)| *r != m.from && *r != m.to) else { break };
+            read.remove(k);
+        }
+        let find = |id: LayerId| read.iter().find(|(r, _)| *r == id).map(|(_, p)| p);
+        let a = find(m.from).ok_or_else(|| file_error("reading the picture", "a frame was not drawn"))?;
+        match find(m.to) {
+            Some(b) if m.amount > 0 && m.to != m.from && (b.0, b.1) == (a.0, a.1) => {
+                Ok((a.0, a.1, blend(&a.2, &b.2, m.amount)))
+            }
+            _ => Ok(a.clone()),
+        }
     }
 
     fn write_apng(
@@ -411,6 +515,62 @@ impl CanvasSession {
         let side = if max_side == 0 { w.max(h) } else { max_side.min(w.max(h)) };
         Ok(thumbnail(&rgba, w, h, side))
     }
+}
+
+/// One picture of a GIF made by [`CanvasSession::export_gif_mixed`]: played frame `from` (as
+/// `animation_frame` numbers them) with frame `to` laid over it `amount` (0..1) of the way.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Record)]
+pub struct GifMix {
+    pub from: u32,
+    pub to: u32,
+    pub amount: f32,
+}
+
+/// How many frames a GIF with pictures blended between them keeps drawn at once.
+const MIXED_KEPT: usize = 3;
+
+/// A picture of a GIF made of mixes: frame `from` with `to` laid over it `amount` (0..255) of the
+/// way (0: `from` alone, and `to` is `from`), shown for `places` of the mixes' times.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MixedPicture {
+    from: LayerId,
+    to: LayerId,
+    amount: u8,
+    places: u32,
+}
+
+/// The pictures `mixes` show of the `played` frames, the same picture again in a row shown on (a
+/// held drawing, or one with nothing blended between it and the next): see
+/// [`CanvasSession::export_gif_mixed`].
+fn mixed_pictures(played: &[LayerId], mixes: &[GifMix]) -> Vec<MixedPicture> {
+    let frame = |i: u32| played.get(usize::try_from(i).ok()?).copied();
+    let mut shown: Vec<MixedPicture> = Vec::new();
+    for m in mixes {
+        let Some(from) = frame(m.from) else { continue };
+        let to = frame(m.to).unwrap_or(from);
+        let amount = if m.amount.is_finite() { (m.amount.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 };
+        let (to, amount) = if to == from || amount == 0 { (from, 0) } else { (to, amount) };
+        match shown.last_mut() {
+            Some(last) if (last.from, last.to, last.amount) == (from, to, amount) => last.places += 1,
+            _ => shown.push(MixedPicture { from, to, amount, places: 1 }),
+        }
+    }
+    shown
+}
+
+/// How long (hundredths of a second) a GIF's picture shows that starts at place `at` and lasts
+/// `places`, at `fps` places a second: to the hundredth its end falls on less the one its start
+/// does, so the whole keeps its time however the parts round (at least one hundredth).
+fn gif_delay(at: u32, places: u32, fps: f32) -> u16 {
+    let fps = if fps.is_finite() { fps.clamp(0.1, 100.0) } else { 12.0 };
+    let end = |k: u32| (f64::from(k) * 100.0 / f64::from(fps)).round();
+    (end(at.saturating_add(places)) - end(at)).clamp(1.0, f64::from(u16::MAX)) as u16
+}
+
+/// `b` laid over `a` (straight RGBA8, the same size) `amount` (0..255) of the way.
+fn blend(a: &[u8], b: &[u8], amount: u8) -> Vec<u8> {
+    let t = u32::from(amount);
+    a.iter().zip(b).map(|(&x, &y)| ((u32::from(x) * (255 - t) + u32::from(y) * t + 127) / 255) as u8).collect()
 }
 
 /// How playing goes on after the last frame.
@@ -826,6 +986,32 @@ pub fn frame_rate(fps: f32) -> FrameRate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixes_in_a_row_that_show_the_same_picture_are_one_shown_on() {
+        let (a, b) = (LayerId(7), LayerId(9));
+        let mix = |from, to, amount| GifMix { from, to, amount };
+        let shown = mixed_pictures(
+            &[a, b],
+            &[mix(0, 0, 0.0), mix(0, 0, 0.0), mix(0, 1, 0.5), mix(1, 0, 0.0), mix(1, 1, 0.3), mix(5, 0, 0.5), mix(0, 5, 0.5)],
+        );
+        let pic = |from, to, amount, places| MixedPicture { from, to, amount, places };
+        // a held drawing, a blend, the next drawing (nothing laid over it, however much), then
+        // one past the frames left out and one blended with a frame past them shown alone
+        assert_eq!(shown, vec![pic(a, a, 0, 2), pic(a, b, 128, 1), pic(b, b, 0, 2), pic(a, a, 0, 1)]);
+        assert!(mixed_pictures(&[a], &[mix(3, 0, 0.0)]).is_empty());
+    }
+
+    #[test]
+    fn a_gif_s_pictures_keep_the_whole_s_time() {
+        // 36 places a second: 2.78 hundredths each, rounded so 36 of them last a second
+        let delays: Vec<u16> = (0..36).map(|k| gif_delay(k, 1, 36.0)).collect();
+        assert!(delays.iter().all(|&d| d == 2 || d == 3), "{delays:?}");
+        assert_eq!(delays.iter().map(|&d| u32::from(d)).sum::<u32>(), 100);
+        assert_eq!(gif_delay(0, 3, 12.0), 25);
+        assert_eq!(gif_delay(0, 1, 1000.0), 1, "never shorter than a hundredth");
+        assert_eq!(blend(&[255, 0, 0, 255], &[0, 0, 255, 255], 128), vec![127, 0, 128, 255]);
+    }
 
     #[test]
     fn a_layer_laid_over_keeps_what_shows_through_it() {

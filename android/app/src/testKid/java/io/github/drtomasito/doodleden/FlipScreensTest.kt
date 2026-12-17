@@ -24,10 +24,10 @@ class FlipScreensTest {
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(TestActivityKnown()).around(compose)
 
-    private fun strip(playing: Int?, did: MutableList<String>) {
+    private fun strip(playing: Int?, did: MutableList<String>, preparing: Boolean = false) {
         compose.setContent {
             FlipStrip(
-                FlipStripState(frames = 3, current = 1, playing = playing, holds = listOf(0, 1, 0), aspect = 1.5f),
+                FlipStripState(frames = 3, current = 1, playing = playing, holds = listOf(0, 1, 0), aspect = 1.5f, preparing = preparing),
                 thumbnail = { null },
                 onPlay = { did += "play" },
                 onFrame = { did += "frame $it" },
@@ -35,6 +35,16 @@ class FlipScreensTest {
                 onSettings = { did += "settings" },
             )
         }
+    }
+
+    /** P4 (B36): while Smooth's pictures are read ("Getting ready…"), Play already looks pressed, and a tap stops it. */
+    @Test
+    fun playLooksPressedWhileGettingReady() {
+        val did = mutableListOf<String>()
+        strip(playing = null, did, preparing = true)
+        compose.onNodeWithText("Pause").assertIsSelected()
+        compose.onNodeWithText("Pause").performClick()
+        assertEquals(listOf("play"), did)
     }
 
     @Test

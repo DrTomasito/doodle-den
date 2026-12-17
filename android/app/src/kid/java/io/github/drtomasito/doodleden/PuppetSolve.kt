@@ -176,7 +176,7 @@ object PuppetSolve {
     fun anchor(puppet: Puppet): PuppetPoint = puppet.root?.joint ?: PuppetPoint(puppet.width / 2f, puppet.height / 2f)
 
     /** The page placement that shows the puppet where it was drawn, at its drawn size. */
-    fun asDrawn(puppet: Puppet): Placement = anchor(puppet).let { Placement(it.x, it.y) }
+    fun asDrawn(puppet: Puppet): PuppetPlace = anchor(puppet).let { PuppetPlace(it.x, it.y) }
 
     /**
      * The character's height in canvas pixels: from its lowest to its highest bone end when it
@@ -194,7 +194,7 @@ object PuppetSolve {
     }
 
     /** From pose space to the page: the pose's own placement (character heights), then [at] (page pixels). */
-    fun placementMatrix(puppet: Puppet, pose: Placement, at: Placement): PuppetMatrix {
+    fun placementMatrix(puppet: Puppet, pose: PuppetPlace, at: PuppetPlace): PuppetMatrix {
         val a = anchor(puppet)
         val h = height(puppet)
         val own = around(a, pose).then(PuppetMatrix.translate(pose.x * h, pose.y * h))
@@ -203,7 +203,7 @@ object PuppetSolve {
     }
 
     /** Flip, size and turn of [p] about [a] (no move). */
-    private fun around(a: PuppetPoint, p: Placement): PuppetMatrix {
+    private fun around(a: PuppetPoint, p: PuppetPlace): PuppetMatrix {
         var m = PuppetMatrix.translate(-a.x, -a.y)
         if (p.flipped) m = m.then(PuppetMatrix.FLIP_X)
         m = m.then(PuppetMatrix.scale(p.size)).then(PuppetMatrix.rotate(p.turn))
@@ -254,7 +254,7 @@ object PuppetSolve {
     }
 
     /** Every bone on the page for [pose], placed at [at]. */
-    fun bonePlaces(puppet: Puppet, pose: Pose, at: Placement = asDrawn(puppet)): Map<String, BonePlace> {
+    fun bonePlaces(puppet: Puppet, pose: Pose, at: PuppetPlace = asDrawn(puppet)): Map<String, BonePlace> {
         val m = placementMatrix(puppet, pose.placement, at)
         return poseSpace(puppet, pose).mapValues { (_, s) ->
             val j = m.map(s.joint)
@@ -264,7 +264,7 @@ object PuppetSolve {
     }
 
     /** Everything a renderer needs for [puppet] in [pose], placed on the page at [at]. */
-    fun solve(puppet: Puppet, pose: Pose, at: Placement = asDrawn(puppet)): PuppetFrame {
+    fun solve(puppet: Puppet, pose: Pose, at: PuppetPlace = asDrawn(puppet)): PuppetFrame {
         val m = placementMatrix(puppet, pose.placement, at)
         val space = poseSpace(puppet, pose)
         val bones = space.mapValues { (_, s) ->
@@ -326,7 +326,7 @@ object PuppetSolve {
      * its limit; at a limit it stays at the end it reached (never jumps to the other). Starting
      * from [pose] each time a finger moves, it follows smoothly without flipping.
      */
-    fun reach(puppet: Puppet, pose: Pose, bone: String, target: PuppetPoint, at: Placement = asDrawn(puppet)): Pose {
+    fun reach(puppet: Puppet, pose: Pose, bone: String, target: PuppetPoint, at: PuppetPlace = asDrawn(puppet)): Pose {
         val handle = PuppetSkeletons.handles(puppet.skeleton).firstOrNull { it.bone == bone } ?: Handle(bone, listOf(bone))
         val chain = handle.chain.mapNotNull { puppet.bone(it) }
         if (chain.isEmpty() || chain.last().name != bone) return pose
@@ -466,8 +466,10 @@ object PuppetSolve {
 
     /**
      * [pose] mirrored left to right. Facing-you skeletons (two legs, wings) swap left and right
-     * bones and turn every direction as in a mirror (a placement's move and turn too); side-on
-     * four legs swap each near leg with its far one. The bones the pose does not name stay unnamed.
+     * bones and turn every direction as in a mirror (a placement's move and turn too), except the
+     * tail, which is drawn on one side and stays as it is (turned to the other side it would hang
+     * upside down through the body); side-on four legs swap each near leg with its far one. The
+     * bones the pose does not name stay unnamed.
      */
     fun mirror(skeleton: Skeleton, pose: Pose): Pose {
         val t = PuppetSkeletons.table(skeleton)
@@ -475,7 +477,8 @@ object PuppetSolve {
         for ((l, r) in t.mirrorPairs) { swap[l] = r; swap[r] = l }
         val dirs = LinkedHashMap<String, Float>()
         for ((name, angle) in pose.directions) {
-            dirs[swap[name] ?: name] = if (t.mirrorTurns) PuppetMath.normalize(180f - angle) else angle
+            val turns = t.mirrorTurns && name !in t.mirrorKeeps
+            dirs[swap[name] ?: name] = if (turns) PuppetMath.normalize(180f - angle) else angle
         }
         val p = pose.placement
         val placement = if (t.mirrorTurns) p.copy(x = -p.x, turn = -p.turn) else p

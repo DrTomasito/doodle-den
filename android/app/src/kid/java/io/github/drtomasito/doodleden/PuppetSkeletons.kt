@@ -50,6 +50,8 @@ data class SkeletonTable(
     val mirrorPairs: List<Pair<String, String>>,
     /** Whether a mirror also turns every direction left to right (front-view skeletons); side-on ones only swap their legs. */
     val mirrorTurns: Boolean,
+    /** Bones a mirror leaves pointing as they were (the tail, drawn on one side). */
+    val mirrorKeeps: Set<String> = emptySet(),
 ) {
     fun bone(name: String): BoneSpec? = bones.firstOrNull { it.name == name }
 }
@@ -210,12 +212,12 @@ object PuppetSkeletons {
 
     private val TABLES: Map<Skeleton, SkeletonTable> = mapOf(
         Skeleton.TWO_LEGS to SkeletonTable(
-            Skeleton.TWO_LEGS, TWO_LEG_BONES, TWO_LEG_CARRIERS, bottomUp(Skeleton.TWO_LEGS), TWO_LEG_HANDLES, SIDE_PAIRS, mirrorTurns = true,
+            Skeleton.TWO_LEGS, TWO_LEG_BONES, TWO_LEG_CARRIERS, bottomUp(Skeleton.TWO_LEGS), TWO_LEG_HANDLES, SIDE_PAIRS, mirrorTurns = true, mirrorKeeps = TAILS.toSet(),
         ),
         Skeleton.WINGS to SkeletonTable(
             Skeleton.WINGS, TWO_LEG_BONES + WING_BONES, WING_CARRIERS, bottomUp(Skeleton.WINGS),
             TWO_LEG_HANDLES + Handle(WING_LEFT, listOf(WING_LEFT)) + Handle(WING_RIGHT, listOf(WING_RIGHT)),
-            SIDE_PAIRS + (WING_LEFT to WING_RIGHT), mirrorTurns = true,
+            SIDE_PAIRS + (WING_LEFT to WING_RIGHT), mirrorTurns = true, mirrorKeeps = TAILS.toSet(),
         ),
         Skeleton.FOUR_LEGS to SkeletonTable(
             Skeleton.FOUR_LEGS, FOUR_LEG_BONES, FOUR_LEG_CARRIERS, bottomUp(Skeleton.FOUR_LEGS), FOUR_LEG_HANDLES,

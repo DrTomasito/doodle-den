@@ -48,19 +48,21 @@ data class PuppetPoint(val x: Float, val y: Float) {
  */
 data class Limit(val from: Float, val to: Float) {
     /** Whether the turn [relative] (any angle) is inside. */
-    fun allows(relative: Float): Boolean = PuppetMath.wrap360(relative - from) <= (to - from) + EPS
+    fun allows(relative: Float): Boolean {
+        val d = PuppetMath.wrap360(relative - from)
+        return d <= (to - from) + EPS || d >= 360f - EPS
+    }
 
     /**
      * [relative] brought inside: unchanged if it is; else the nearer end. With [current] (the turn
-     * before this change, inside), the end nearer to it instead, so a limb pushed past an end stays
-     * at that end and never jumps to the other.
+     * before this change, inside), the end it meets turning from [current] toward [relative] the
+     * short way, so a limb pushed past an end stays at that end and never jumps to the other.
      */
     fun clamp(relative: Float, current: Float? = null): Float {
         if (allows(relative)) return relative
         if (current != null && allows(current)) {
-            // The end nearer to where it was, measured inside the range.
-            val inFrom = PuppetMath.wrap360(current - from).coerceAtMost(to - from)
-            return if (inFrom <= (to - from) - inFrom) from else to
+            // The end it reaches turning from where it was toward [relative] the short way.
+            return if (PuppetMath.turn(current, relative) >= 0f) to else from
         }
         val toFrom = kotlin.math.abs(PuppetMath.turn(relative, from))
         val toTo = kotlin.math.abs(PuppetMath.turn(relative, to))
@@ -155,10 +157,10 @@ data class Puppet(
  * clockwise, [flipped] facing the other way. On a stage or in a movie ([Actor]) [x] and [y] are
  * page pixels where the puppet's anchor (its root joint as drawn) goes.
  */
-data class Placement(val x: Float = 0f, val y: Float = 0f, val size: Float = 1f, val turn: Float = 0f, val flipped: Boolean = false) {
+data class PuppetPlace(val x: Float = 0f, val y: Float = 0f, val size: Float = 1f, val turn: Float = 0f, val flipped: Boolean = false) {
     companion object {
         /** Where it stands, unchanged. */
-        val HOME = Placement()
+        val HOME = PuppetPlace()
     }
 }
 
@@ -175,7 +177,7 @@ data class Placement(val x: Float = 0f, val y: Float = 0f, val size: Float = 1f,
  */
 data class Pose(
     val directions: Map<String, Float> = emptyMap(),
-    val placement: Placement = Placement.HOME,
+    val placement: PuppetPlace = PuppetPlace.HOME,
     val face: CharacterPart? = null,
 ) {
     /** The way [bone] points, or [fallback] if this pose does not say. */
@@ -234,7 +236,7 @@ sealed class Background {
 data class MotionCard(val move: String, val times: Int = 1)
 
 /** A character in a movie: which [puppet] (its id), where it stands ([placement], page pixels), and its row of motion [cards]. */
-data class Actor(val puppet: String, val placement: Placement, val cards: List<MotionCard> = emptyList())
+data class Actor(val puppet: String, val placement: PuppetPlace, val cards: List<MotionCard> = emptyList())
 
 /** A movie: its [background], the picture's [width] × [height], its [actors] back to front, and whether it [loops]. */
 data class Movie(
@@ -312,17 +314,17 @@ internal object PuppetFiles {
 
     // ---- placement and pose ----
 
-    fun placementJs(p: Placement): Js = Js.obj(
+    fun placementJs(p: PuppetPlace): Js = Js.obj(
         "x" to Js.num(p.x), "y" to Js.num(p.y), "size" to Js.num(p.size), "turn" to Js.num(p.turn), "flipped" to Js.Bool(p.flipped),
     )
 
-    fun placementOf(f: JsFields): Placement = Placement(
+    fun placementOf(f: JsFields): PuppetPlace = PuppetPlace(
         x = f.float("x", 0f), y = f.float("y", 0f), size = f.float("size", 1f), turn = f.float("turn", 0f), flipped = f.bool("flipped", false),
     )
 
     fun poseJs(p: Pose): Js = Js.obj(
         "directions" to Js.Obj(LinkedHashMap<String, Js>().apply { for ((k, v) in p.directions) put(k, Js.num(v)) }),
-        "placement" to if (p.placement == Placement.HOME) null else placementJs(p.placement),
+        "placement" to if (p.placement == PuppetPlace.HOME) null else placementJs(p.placement),
         "face" to p.face?.let { Js.Str(it.layerName) },
     )
 
@@ -335,7 +337,7 @@ internal object PuppetFiles {
         }
         return Pose(
             directions = dirs,
-            placement = if (f.given("placement")) placementOf(f.obj("placement")) else Placement.HOME,
+            placement = if (f.given("placement")) placementOf(f.obj("placement")) else PuppetPlace.HOME,
             face = faceOf(f.strOrNull("face")),
         )
     }
@@ -510,7 +512,7 @@ internal object PuppetFiles {
             val a = JsFields(v, "actors[$i]")
             Actor(
                 puppet = a.str("puppet"),
-                placement = if (a.given("placement")) placementOf(a.obj("placement")) else Placement.HOME,
+                placement = if (a.given("placement")) placementOf(a.obj("placement")) else PuppetPlace.HOME,
                 cards = a.list("cards", emptyList()).mapIndexed { k, c ->
                     val card = JsFields(c, "actors[$i].cards[$k]")
                     MotionCard(card.str("move"), card.int("times", 1).coerceAtLeast(1))

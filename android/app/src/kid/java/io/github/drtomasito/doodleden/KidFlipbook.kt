@@ -85,7 +85,7 @@ internal fun KidFlipStrip(flip: KidFlipEngine) {
     }
     // the drawing left: playing stops
     DisposableEffect(flip) { onDispose { flip.stopPlaying() } }
-    if (!flip.isFlipBook) return
+    if (!flip.isFlipBook || !flip.stripShown) return // M15: the Flip book button puts the strip away
     val count = flip.frameCount
     val state = FlipStripState(
         frames = count,
@@ -180,6 +180,8 @@ internal fun KidFlipSheets(engine: KidEngine) {
         )
         null -> {}
     }
+    // M15: a flip book from a copy of this picture, asked first (the Flip book button, KidFlipFrom.kt)
+    if (flip.from.asking) MakeFlipBookQuestion(onYes = { flip.from.fromOpen(engine::goHome) }, onNo = flip.from::notNow)
     if (flip.savingMovie) {
         // (nothing leaves the drawing while its movie is made)
         BackHandler {}
@@ -585,7 +587,7 @@ private val InbetweenIcon: DrawScope.(Color) -> Unit = { ink ->
 }
 
 /** A strip of film: a frame between two rows of holes. */
-private fun DrawScope.FilmIcon(ink: Color) {
+internal fun DrawScope.FilmIcon(ink: Color) {
     drawRoundRect(ink, at(0.06f, 0.18f), Size(0.88f * size.width, 0.64f * size.height), CornerRadius(0.08f * size.width), style = Stroke(line()))
     for (k in 0 until 4) {
         val x = 0.17f + k * 0.2f

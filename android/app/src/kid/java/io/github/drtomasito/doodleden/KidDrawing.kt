@@ -210,6 +210,7 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
             }
             if (trays && !sizeBelow) sizePanel(Modifier.weight(1f, fill = false).width(SLIDER_MOST)) // M6: else below
         }
+        if (trays && !sizeBelow) KidFlipBookButton(engine) // M15: the flip book's strip, opened and closed (KidFlipFrom.kt)
         // stay inside on an ordinary drawing: strokes keep between the lines of the whole picture
         if (trays && ColoringRules.drawingStayInsideOffered(engine.coloring.picture != null, engine.flip.isFlipBook)) {
             KidPanel {
@@ -240,7 +241,13 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
             TraysButton(trays, onTrays)
         }
     }
-    if (trays && sizeBelow) sizePanel(Modifier.width(SLIDER_MOST)) // M6: the size on its own row
+    if (trays && sizeBelow) {
+        // M15: the Flip book button beside the size on its own row
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            sizePanel(Modifier.width(SLIDER_MOST)) // M6: the size on its own row
+            KidFlipBookButton(engine) // M15
+        }
+    }
     } // M6
 }
 

@@ -9,7 +9,8 @@
 //! begins on are let through, every other colour keeps it in, as a picture drawn on one layer has
 //! its lines and its colouring together.
 
-use procraft_engine::document::{BlendMode, LayerId, LayerKind};
+use procraft_engine::animation::{self, FrameLook};
+use procraft_engine::document::{BlendMode, Document, LayerId, LayerKind};
 use procraft_engine::fill::{self, Flood};
 use procraft_engine::gaps;
 use procraft_engine::geom::Vec2;
@@ -188,19 +189,7 @@ impl State {
     fn region_of_what_shows(&mut self, seed: (u32, u32), tool: ToolKind) -> Option<Mask> {
         let started = std::time::Instant::now();
         self.stay_inside.source = None;
-        let doc = &self.doc;
-        let mut seen = Vec::new();
-        for l in doc.layers().iter().filter(|l| doc.in_picture(l.id)) {
-            let plain = l.kind == LayerKind::Paint
-                && l.parent.is_none()
-                && l.blend == BlendMode::Normal
-                && !l.clipped
-                && doc.mask_of(l.id).is_none();
-            if !plain {
-                return None;
-            }
-            seen.push((l.id, l.opacity));
-        }
+        let seen = layers_of_what_shows(&self.doc)?;
         let (Some(canvas), Some(gpu)) = (self.canvas.as_mut(), self.gpu.as_ref()) else { return None };
         let (width, height) = canvas.size();
         let keys: Vec<_> = seen.iter().map(|&(l, _)| (canvas.id(), l, canvas.layer_version(l))).collect();
@@ -387,6 +376,60 @@ fn wide_enough(mask: &Mask, bounds: [u32; 4]) -> bool {
         }
     }
     false
+}
+
+/// The layers a stroke keeps to the regions of where it keeps to what shows (see
+/// [`State::region_of_what_shows`]), bottom first, each with its opacity: those seen. In a flip
+/// book (Animation Assist), only the frames shown as they are with the one drawn on (that frame,
+/// and a background or foreground frame), never the onion skins of the frames about it, so a
+/// stroke keeps to the lines of its own frame. None where what shows takes more than laying
+/// layers over one another (a group, a mask, a clipped layer, a blend mode other than normal).
+fn layers_of_what_shows(doc: &Document) -> Option<Vec<(LayerId, f32)>> {
+    // a flip book's frames shown as they are (M15)
+    let shown: Option<Vec<LayerId>> = doc.animation.as_ref().and_then(|a| {
+        let frames = animation::frames(doc);
+        let current = animation::current_frame(doc)?;
+        let count = frames.len();
+        Some(
+            frames
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| animation::look(a, i, count, current, false) == FrameLook::Shown)
+                .map(|(_, &id)| id)
+                .collect(),
+        )
+    });
+    let mut seen = Vec::new();
+    for l in doc.layers().iter().filter(|l| doc.in_picture(l.id)) {
+        // (in a frame not shown as it is: an onion skin, or hidden while playing)
+        if shown.as_ref().is_some_and(|s| !s.contains(&frame_of(doc, l.id))) {
+            continue;
+        }
+        let plain = l.kind == LayerKind::Paint
+            && l.parent.is_none()
+            && l.blend == BlendMode::Normal
+            && !l.clipped
+            && doc.mask_of(l.id).is_none();
+        if !plain {
+            return None;
+        }
+        seen.push((l.id, l.opacity));
+    }
+    Some(seen)
+}
+
+/// The top-level layer or group `id` is in (itself at the top level): its frame in a flip book.
+fn frame_of(doc: &Document, id: LayerId) -> LayerId {
+    // (a mask is in its layer's frame)
+    let mut at = doc.layer(id).filter(|l| l.kind == LayerKind::Mask).and_then(|l| l.parent).unwrap_or(id);
+    // (no deeper than there are layers)
+    for _ in 0..doc.layers().len() {
+        match doc.group_of(at) {
+            Some(g) => at = g,
+            None => break,
+        }
+    }
+    at
 }
 
 /// What keeps a stroke begun at `seed` in, in what shows `picture` (premultiplied RGBA8, `width`
@@ -667,6 +710,38 @@ mod tests {
         let mut faint = vec![0u8; 4];
         over(&mut faint, &BLACK, 0.5);
         assert_eq!(faint, [0, 0, 0, 128]);
+    }
+
+    /// The layers of what shows, as ids only.
+    fn seen_ids(doc: &Document) -> Option<Vec<LayerId>> {
+        layers_of_what_shows(doc).map(|v| v.into_iter().map(|(id, _)| id).collect())
+    }
+
+    #[test]
+    fn in_a_flip_book_what_shows_is_the_frame_drawn_on_not_its_onion_skins() {
+        let mut doc = Document::new(10, 10);
+        let first = doc.current();
+        let second = doc.add_layer();
+        let third = doc.add_layer();
+        // a drawing: every layer seen
+        assert_eq!(seen_ids(&doc), Some(vec![first, second, third]));
+        // a flip book on its middle frame, onion skins on both sides: that frame alone
+        doc.animation = Some(procraft_engine::animation::Animation { onion_frames: 2, ..Default::default() });
+        doc.set_current(second);
+        assert_eq!(seen_ids(&doc), Some(vec![second]));
+        doc.set_current(first);
+        assert_eq!(seen_ids(&doc), Some(vec![first]));
+        // a background frame shows with every frame, and a foreground frame too
+        doc.set_current(second);
+        doc.animation = Some(procraft_engine::animation::Animation { background: true, ..Default::default() });
+        assert_eq!(seen_ids(&doc), Some(vec![first, second]));
+        doc.animation = Some(procraft_engine::animation::Animation { foreground: true, ..Default::default() });
+        assert_eq!(seen_ids(&doc), Some(vec![second, third]));
+        // a hidden layer is no frame, and isn't seen
+        doc.animation = Some(procraft_engine::animation::Animation::default());
+        doc.set_visible(second, false);
+        doc.set_current(third);
+        assert_eq!(seen_ids(&doc), Some(vec![third]));
     }
 
     #[test]

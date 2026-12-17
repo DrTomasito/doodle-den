@@ -36,8 +36,8 @@ internal fun rememberDisplayRotation(): Int {
                 view.display?.rotation?.let { rotation = it }
             }
         }
-        displays?.registerListener(listener, Handler(Looper.getMainLooper()))
-        onDispose { displays?.unregisterListener(listener) }
+        displays?.registerDisplayListener(listener, Handler(Looper.getMainLooper()))
+        onDispose { displays?.unregisterDisplayListener(listener) }
     }
     return rotation
 }

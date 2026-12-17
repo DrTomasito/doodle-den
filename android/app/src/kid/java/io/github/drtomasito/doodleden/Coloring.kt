@@ -138,7 +138,7 @@ object ColoringRules {
     const val ADD_FULL = "8 layers is the most. Remove a layer you added to make room."
 
     /** What is said once a layer is added (the first time each run): how to move or remove one. */
-    const val ADD_SAID = "Hold a layer's button to move it, or let go to see more."
+    const val ADD_SAID = "Hold a layer's button and drag it to move it. Hold and let go for more."
 
     /** The question before a layer he added is removed. */
     const val REMOVE_ASKED = "Remove this layer?"

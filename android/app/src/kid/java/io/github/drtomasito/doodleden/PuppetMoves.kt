@@ -1,0 +1,215 @@
+package io.github.drtomasito.doodleden
+
+// Animation A3: the ready-made moves (Wave, Walk, Run, Jump, Dance, Fall over, Karate kick, Flap,
+// Wag, Idle) as data, written against A1's Move, and the list of moves a puppet can do.
+//
+// The moves themselves are in PuppetMovesTwoLegs.kt (also wings), PuppetMovesFourLegs.kt and
+// PuppetMovesOnePiece.kt, as key frames. Arms and legs are page directions and distances are in
+// character heights (A1's conventions), so one move fits every character of its kind. Each key also
+// says how it stands on the ground: on its feet (the lowest foot on the ground, or a little above
+// it in a jump), by its whole shape (lying down, a one-piece character), or exactly as written.
+// "Fitting" a move to a puppet works out, from the puppet's own proportions, how high the whole
+// character must be for that: a crouch on short legs sinks less than on long ones, and nothing ever
+// sinks into the ground or floats. Every move glides through its keys in one flowing curve
+// (Move.curve, PuppetGlide.kt).
+
+/** A ready-made move: its [id] (what motion cards name), [title] as shown, a short [label] for its button, and whether it [loops]. */
+enum class MoveKind(val id: String, val title: String, val label: String, val loops: Boolean) {
+    WAVE("wave", "Wave", "Wave", false),
+    WALK("walk", "Walk", "Walk", true),
+    RUN("run", "Run", "Run", true),
+    JUMP("jump", "Jump", "Jump", false),
+    DANCE("dance", "Dance", "Dance", true),
+    FALL_OVER("fall_over", "Fall over", "Fall over", false),
+    KARATE_KICK("karate_kick", "Karate kick", "Kick", false),
+    FLAP("flap", "Flap", "Flap", true),
+    WAG("wag", "Wag", "Wag", true),
+    IDLE("idle", "Idle", "Breathe", true),
+    ;
+
+    companion object {
+        fun byId(id: String?): MoveKind? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** What kind of character a move is written for: A1's three skeletons, and a character of one piece (one picture, no limbs). */
+enum class MoveRig { TWO_LEGS, WINGS, FOUR_LEGS, ONE_PIECE }
+
+/** How a key frame stands on the ground (lifts in character heights). */
+internal sealed class Ground {
+    /** Its lowest foot [lift] above the ground (0: standing on it). */
+    data class Feet(val lift: Float = 0f) : Ground()
+
+    /** Its lowest point (bone ends, and the corners of the pictures the body and head carry) [lift] above the ground: lying down, or a one-piece character. */
+    data class Shape(val lift: Float = 0f) : Ground()
+
+    /** Exactly where the pose's shift puts it. */
+    data object AsWritten : Ground()
+}
+
+/** A key frame of a ready-made move: [pose], [millis] gliding from it to the next, and how it stands on the [ground]. */
+internal data class Key(val pose: Pose, val millis: Int, val ground: Ground = Ground.Feet())
+
+object PuppetMoves {
+    /** How long a looping move plays when Loop is off, about (ms): a few steps, then it rests. */
+    const val PLAY_MILLIS = 4000
+
+    /** The moves, in the order their buttons show. */
+    val ORDER: List<MoveKind> = MoveKind.entries.toList()
+
+    private val TAILS = listOf(PuppetSkeletons.TAIL_1, PuppetSkeletons.TAIL_2, PuppetSkeletons.TAIL_3)
+    private val WINGS = listOf(PuppetSkeletons.WING_LEFT, PuppetSkeletons.WING_RIGHT)
+    private val TWO_FEET = listOf(PuppetSkeletons.LEG_LEFT_LOWER, PuppetSkeletons.LEG_RIGHT_LOWER)
+    private val FOUR_FEET = listOf(
+        PuppetSkeletons.FRONT_LEG_1_LOWER, PuppetSkeletons.FRONT_LEG_2_LOWER, PuppetSkeletons.BACK_LEG_1_LOWER, PuppetSkeletons.BACK_LEG_2_LOWER,
+    )
+
+    // ---- what a puppet is and has ----
+
+    /** The kind of character [puppet] is: one piece if it has fewer than two bones, else its skeleton. */
+    fun rigOf(puppet: Puppet): MoveRig = when {
+        puppet.bones.size < 2 -> MoveRig.ONE_PIECE
+        puppet.skeleton == Skeleton.WINGS -> MoveRig.WINGS
+        puppet.skeleton == Skeleton.FOUR_LEGS -> MoveRig.FOUR_LEGS
+        else -> MoveRig.TWO_LEGS
+    }
+
+    /** Whether [puppet] has a tail: tail bones, carrying a picture. */
+    fun hasTail(puppet: Puppet): Boolean = carried(puppet, TAILS)
+
+    /** Whether [puppet] has wings: a winged skeleton's wing bones, carrying a picture. */
+    fun hasWings(puppet: Puppet): Boolean = puppet.skeleton == Skeleton.WINGS && carried(puppet, WINGS)
+
+    private fun carried(puppet: Puppet, bones: List<String>): Boolean =
+        bones.any { puppet.bone(it) != null } && puppet.parts.any { p -> p.bones.any { it in bones } }
+
+    /** The rigs [kind] is written for. */
+    fun rigsFor(kind: MoveKind): Set<MoveRig> = when (kind) {
+        MoveKind.FLAP -> setOf(MoveRig.WINGS)
+        MoveKind.WAG -> setOf(MoveRig.TWO_LEGS, MoveRig.WINGS, MoveRig.FOUR_LEGS)
+        else -> MoveRig.entries.toSet()
+    }
+
+    /** The moves a character of [rig] can do, in button order: Flap only [withWings], Wag only [withTail]. */
+    fun kinds(rig: MoveRig, withTail: Boolean, withWings: Boolean): List<MoveKind> = ORDER.filter { k ->
+        rig in rigsFor(k) && (k != MoveKind.WAG || withTail) && (k != MoveKind.FLAP || withWings)
+    }
+
+    /** The moves [puppet] can do, in button order. */
+    fun kindsFor(puppet: Puppet): List<MoveKind> = kinds(rigOf(puppet), hasTail(puppet), hasWings(puppet))
+
+    /** The moves [puppet] can do, in button order, each fitted to it. */
+    fun forPuppet(puppet: Puppet): List<Move> = kindsFor(puppet).mapNotNull { move(it, puppet) }
+
+    /**
+     * How many times to play [kind] when tapped: with [loop] on, until stopped (PuppetPlay.FOREVER);
+     * else a move that plays once, once, and a looping one about [PLAY_MILLIS] (whole rounds).
+     */
+    fun timesToPlay(kind: MoveKind, loop: Boolean, roundMillis: Int): Int = when {
+        loop -> PuppetPlay.FOREVER
+        !kind.loops || roundMillis <= 0 -> 1
+        else -> Math.round(PLAY_MILLIS / roundMillis.toFloat()).coerceAtLeast(1)
+    }
+
+    /** The key frame that shows [kind] best (its button's picture and the stick drawing). */
+    fun keyPicture(kind: MoveKind, rig: MoveRig): Int = when (kind) {
+        MoveKind.WAVE -> 3
+        MoveKind.WALK, MoveKind.RUN -> 0
+        MoveKind.JUMP -> 3
+        MoveKind.DANCE -> 0
+        MoveKind.FALL_OVER -> if (rig == MoveRig.ONE_PIECE) 3 else 3
+        MoveKind.KARATE_KICK -> if (rig == MoveRig.ONE_PIECE) 3 else 3
+        MoveKind.FLAP -> 0
+        MoveKind.WAG -> 1
+        MoveKind.IDLE -> 1
+    }
+
+    // ---- the moves ----
+
+    /** [kind] fitted to [puppet], or null if [puppet] can't do it (no wings to Flap, no tail to Wag). */
+    fun move(kind: MoveKind, puppet: Puppet): Move? {
+        if (kind !in kindsFor(puppet)) return null
+        val keys = keys(kind, rigOf(puppet)) ?: return null
+        return fit(kind, puppet, keys)
+    }
+
+    /** [kind] as written for [rig], fitted to that rig's own doll ([doll]); null if it is not written for it. */
+    fun move(kind: MoveKind, rig: MoveRig): Move? {
+        if (rig !in rigsFor(kind)) return null
+        val keys = keys(kind, rig) ?: return null
+        return fit(kind, doll(rig), keys)
+    }
+
+    /** Every move written for [rig], in button order, on its doll. */
+    fun all(rig: MoveRig): List<Move> = ORDER.mapNotNull { move(it, rig) }
+
+    internal fun keys(kind: MoveKind, rig: MoveRig): List<Key>? = when (rig) {
+        MoveRig.TWO_LEGS -> TwoLegMoves.keys(kind, wings = false)
+        MoveRig.WINGS -> TwoLegMoves.keys(kind, wings = true)
+        MoveRig.FOUR_LEGS -> FourLegMoves.keys(kind)
+        MoveRig.ONE_PIECE -> OnePieceMoves.keys(kind)
+    }
+
+    /**
+     * The character each rig's moves are written on: A1's default puppet (the guide's mannequin)
+     * for a skeleton, and for one piece a single upright picture standing on its feet.
+     */
+    fun doll(rig: MoveRig): Puppet = when (rig) {
+        MoveRig.TWO_LEGS -> PuppetSkeletons.defaultPuppet(Skeleton.TWO_LEGS, DOLL_SIDE, DOLL_SIDE)
+        MoveRig.WINGS -> PuppetSkeletons.defaultPuppet(Skeleton.WINGS, DOLL_SIDE, DOLL_SIDE)
+        MoveRig.FOUR_LEGS -> PuppetSkeletons.defaultPuppet(Skeleton.FOUR_LEGS, DOLL_SIDE, DOLL_SIDE)
+        MoveRig.ONE_PIECE -> Puppet(
+            "one-piece", Skeleton.TWO_LEGS, "", DOLL_SIDE, DOLL_SIDE,
+            listOf(Bone(PuppetSkeletons.BODY, null, PuppetPoint(600f, 1050f), PuppetPoint(600f, 250f))),
+            listOf(Part("Picture", "parts/Picture.png", PartBox(380, 250, 440, 800), 0, listOf(PuppetSkeletons.BODY))),
+        )
+    }
+
+    private const val DOLL_SIDE = 1200
+
+    // ---- fitting a move to a puppet ----
+
+    /** [keys] as a Move for [puppet]: only the bones it has named, and each key lifted to stand on the ground as it says. */
+    internal fun fit(kind: MoveKind, puppet: Puppet, keys: List<Key>): Move {
+        val has = puppet.bones.map { it.name }.toSet()
+        val h = PuppetSolve.height(puppet)
+        val feet = (TWO_FEET + FOUR_FEET).filter { it in has }
+        val standing = if (puppet.bones.size < 2) Pose() else PuppetSkeletons.standingPose(puppet.skeleton)
+        val ground = if (feet.isNotEmpty()) lowestFoot(puppet, standing, feet) else lowestShape(puppet, standing)
+        val frames = keys.map { k ->
+            val own = k.pose.copy(directions = k.pose.directions.filterKeys { it in has })
+            val y = when (val g = k.ground) {
+                Ground.AsWritten -> own.shift.y
+                is Ground.Feet -> {
+                    val flat = own.copy(shift = own.shift.copy(y = 0f))
+                    val low = if (feet.isNotEmpty()) lowestFoot(puppet, flat, feet) else lowestShape(puppet, flat)
+                    (ground - low) / h - g.lift
+                }
+                is Ground.Shape -> (ground - lowestShape(puppet, own.copy(shift = own.shift.copy(y = 0f)))) / h - g.lift
+            }
+            MoveFrame(own.copy(shift = own.shift.copy(y = if (y.isFinite()) y else 0f)), millis = k.millis)
+        }
+        return Move(kind.id, kind.title, puppet.skeleton, frames, if (kind.loops) SmoothEnd.LOOP else SmoothEnd.ONCE, Smooth.LITTLE, curve = true)
+    }
+
+    /** The lowest point (page y, as drawn) of [feet]'s tips in [pose]. */
+    private fun lowestFoot(puppet: Puppet, pose: Pose, feet: List<String>): Float {
+        val places = PuppetSolve.bonePlaces(puppet, pose)
+        return feet.maxOf { places[it]?.tip?.y ?: -Float.MAX_VALUE }
+    }
+
+    /** The lowest point (page y, as drawn) of [pose]: every bone end, and the corners of the pictures carried by the body and head alone. */
+    private fun lowestShape(puppet: Puppet, pose: Pose): Float {
+        val frame = PuppetSolve.solve(puppet, pose)
+        var low = -Float.MAX_VALUE
+        for (b in frame.bones.values) low = maxOf(low, b.joint.y, b.tip.y)
+        val trunk = setOf(PuppetSkeletons.BODY, PuppetSkeletons.HEAD)
+        for (d in frame.parts) {
+            if (d.part.bones.isNotEmpty() && !trunk.containsAll(d.part.bones)) continue
+            val w = d.part.box.width.toFloat()
+            val ht = d.part.box.height.toFloat()
+            for ((x, y) in listOf(0f to 0f, w to 0f, 0f to ht, w to ht)) low = maxOf(low, d.map(x, y).y)
+        }
+        return low
+    }
+}

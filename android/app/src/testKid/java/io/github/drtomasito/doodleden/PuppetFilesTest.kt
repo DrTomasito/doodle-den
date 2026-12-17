@@ -21,7 +21,7 @@ class PuppetFilesTest {
         frames = listOf(
             MoveFrame(standing.with("arm_left_upper", -10f).with("arm_left_lower", -80.25f), FrameSpeed.SLOW),
             MoveFrame(standing.with("arm_left_upper", -10f).with("arm_left_lower", -45.125f).copy(face = CharacterPart.FACE_SURPRISED), FrameSpeed.FAST),
-            MoveFrame(standing.copy(placement = PuppetPlace(0.1f, -0.3333f, 1.25f, -12.5f, true, stretch = 0.8f)), millis = 275),
+            MoveFrame(standing.copy(shift = PoseShift(0.1f, -0.3333f, 1.25f, -12.5f, true, stretch = 0.8f)), millis = 275),
         ),
         end = SmoothEnd.PING_PONG,
         smooth = Smooth.LOT,
@@ -30,7 +30,10 @@ class PuppetFilesTest {
     @Test
     fun aPuppetReadsBackTheSame() {
         for (s in Skeleton.entries) {
-            val p = PuppetSolve.moveJoint(PuppetSkeletons.defaultPuppet(s, 2400, 1600, id = "p-$s", drawing = "drawings/abc"), "head", PuppetPoint(1201.37f, 333.333f))
+            val moved = PuppetSolve.moveJoint(PuppetSkeletons.defaultPuppet(s, 2400, 1600, id = "p-$s", drawing = "drawings/abc"), "head", PuppetPoint(1201.37f, 333.333f))
+            val p = PuppetSolve.moveTip(moved, "head", PuppetPoint(1190.5f, 120.25f))
+            assertEquals(setOf("head"), p.handPlaced)
+            assertEquals(setOf("head"), p.handPlacedTips)
             val text = p.toJson()
             assertTrue(text.contains("\"version\": 1"))
             assertEquals(p, ok(Puppet.fromJson(text)))
@@ -120,13 +123,32 @@ class PuppetFilesTest {
         assertEquals(FrameSpeed.NORMAL, m.frames[0].speed)
         assertEquals(FrameSpeed.FAST.millis, m.frames[1].length)
         assertEquals(mapOf("head" to -30f), m.frames[1].pose.directions)
-        assertEquals(PuppetPlace.HOME, m.frames[1].pose.placement)
+        assertEquals(PoseShift.HOME, m.frames[1].pose.shift)
 
         val movie = ok(Movie.fromJson("""{"id": "x", "width": 640, "height": 480, "background": {"color": "#336699"}, "actors": [{"puppet": "p", "cards": [{"move": "walk"}]}]}"""))
         assertEquals(Background.Fill(0xFF336699.toInt()), movie.background)
         assertEquals(false, movie.loops)
-        assertEquals(PuppetPlace.HOME, movie.actors[0].placement)
+        assertEquals(PuppetPlace(), movie.actors[0].placement)
         assertEquals(listOf(MotionCard("walk", 1)), movie.actors[0].cards)
+        assertEquals(emptySet<String>(), p.handPlacedTips)
+    }
+
+    @Test
+    fun aMotionCardPlayedZeroTimesReadsAsOnce() {
+        val text = """{"id": "x", "width": 640, "height": 480, "actors": [{"puppet": "p", "cards": [{"move": "walk", "times": 0}, {"move": "hop", "times": -3}, {"move": "wave", "times": 4}]}]}"""
+        assertEquals(listOf(MotionCard("walk", 1), MotionCard("hop", 1), MotionCard("wave", 4)), ok(Movie.fromJson(text)).actors[0].cards)
+    }
+
+    @Test
+    fun aMirroredPoseIsWrittenAndReadBackAsItself() {
+        val home = PuppetSolve.mirror(Skeleton.TWO_LEGS, Pose())
+        assertEquals(Pose(), home)
+        assertTrue("home writes no shift", !Move("m", "M", Skeleton.TWO_LEGS, listOf(MoveFrame(home))).toJson().contains("shift"))
+        val kick = standing.with("body", -10f).with("leg_right_upper", -45f).copy(shift = PoseShift(x = 0.2f, turn = 15f))
+        val m = Move("k", "Kick", Skeleton.TWO_LEGS, listOf(MoveFrame(kick), MoveFrame(PuppetSolve.mirror(Skeleton.TWO_LEGS, kick))))
+        val back = ok(Move.fromJson(m.toJson()))
+        assertEquals(m, back)
+        assertEquals(kick, PuppetSolve.mirror(Skeleton.TWO_LEGS, back.frames[1].pose))
     }
 
     @Test

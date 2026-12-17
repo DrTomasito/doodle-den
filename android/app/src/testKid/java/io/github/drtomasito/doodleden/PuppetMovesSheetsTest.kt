@@ -85,10 +85,12 @@ class PuppetMovesSheetsTest {
             // far side first, then the middle, then the near side
             for (side in listOf(StickSide.RIGHT, StickSide.MIDDLE, StickSide.LEFT)) {
                 for (l in f.lines.filter { it.side == side }) {
-                    g.color = when (side) {
-                        StickSide.LEFT -> left
-                        StickSide.RIGHT -> right
-                        StickSide.MIDDLE -> middle
+                    val extra = l.bone.startsWith("tail") || l.bone.startsWith("wing")
+                    g.color = when {
+                        extra -> Color(0x8A9A5B)
+                        side == StickSide.LEFT -> left
+                        side == StickSide.RIGHT -> right
+                        else -> middle
                     }
                     val w = if (l.bone == PuppetSkeletons.BODY) 14f else if (l.bone.startsWith("tail") || l.bone.startsWith("wing")) 6f else 9f
                     g.stroke = BasicStroke(w, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)

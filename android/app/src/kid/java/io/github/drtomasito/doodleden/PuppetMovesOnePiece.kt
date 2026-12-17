@@ -25,9 +25,9 @@ internal object OnePieceMoves {
         // A hop-walk: squash leaning one way, hop up, squash leaning the other way, hop.
         MoveKind.WALK -> listOf(
             key(pose(turn = -6f, stretch = 0.9f), 230),
-            key(pose(stretch = 1.06f), 230, 0.1f),
+            key(pose(stretch = 1.06f), 230, 0.14f),
             key(pose(turn = 6f, stretch = 0.9f), 230),
-            key(pose(stretch = 1.06f), 230, 0.1f),
+            key(pose(stretch = 1.06f), 230, 0.14f),
         )
         // A fast hop-run: lower squashes, higher hops, more lean.
         MoveKind.RUN -> listOf(

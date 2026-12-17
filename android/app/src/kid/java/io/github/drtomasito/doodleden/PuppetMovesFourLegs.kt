@@ -153,9 +153,9 @@ internal object FourLegMoves {
 
     /** Bouncing and wagging: down on bent legs with one front paw up, a hop, down with the other paw up, a hop; rocking side to side. */
     private fun dance(): List<Key> {
-        val bent = Leg(80f, 106f)
-        val down = Leg(80f, 110f)
-        val paw = Leg(55f, 125f)
+        val bent = Leg(78f, 112f)
+        val down = Leg(76f, 118f)
+        val paw = Leg(35f, 110f)
         val hop = pose(head = -6f, stretch = 1.05f)
         return listOf(
             key(pose(pitch = -4f, head = 8f, fn = paw, ff = bent, bn = down, tail = 30f, tail2 = 20f, x = -0.02f, stretch = 0.92f), 360),
@@ -165,7 +165,10 @@ internal object FourLegMoves {
         )
     }
 
-    /** A startled hop, a wobble, tipping over backwards, landing with its legs stuck out and a bounce, legs kicking, then up again. */
+    /**
+     * A startled hop, a wobble, tipping over backwards onto its back (legs stiff in the air, a
+     * squash and a bounce), legs pedalling, then rolling back up onto its feet.
+     */
     private fun fallOver(): List<Key> {
         val s = CharacterPart.FACE_SURPRISED
         val d = CharacterPart.FACE_SAD
@@ -173,12 +176,13 @@ internal object FourLegMoves {
             key(pose(), 150),
             key(pose(head = -20f, tail = -40f, stretch = 1.08f, face = s), 200, Ground.Feet(0.04f)),
             key(pose(pitch = -10f, head = -10f, fn = Leg(70f, 70f), tail = 30f, face = s), 230),
-            key(pose(fn = Leg(60f, 60f), bn = Leg(100f, 100f), tail = 40f, turn = -40f, face = s), 150, Ground.Shape()),
-            key(pose(head = 10f, tail = 60f, turn = -90f, stretch = 0.88f, face = s), 170, Ground.Shape()),
-            key(pose(head = 5f, fn = Leg(80f, 85f), bn = Leg(95f, 100f), tail = 40f, turn = -86f, stretch = 1.02f, face = s), 420, Ground.Shape(0.05f)),
-            key(pose(head = 10f, fn = Leg(70f, 80f), bn = Leg(100f, 110f), tail = 30f, turn = -90f, face = d), 380, Ground.Shape()),
-            key(pose(head = 10f, fn = Leg(100f, 105f), bn = Leg(75f, 80f), tail = 50f, turn = -90f, face = d), 300, Ground.Shape()),
-            key(pose(fn = Leg(80f, 100f), bn = Leg(80f, 110f), turn = -30f), 260, Ground.Shape()),
+            key(pose(pitch = -15f, head = -20f, fn = Leg(55f, 60f), bn = Leg(80f, 85f), tail = 40f, turn = -60f, face = s), 170, Ground.Shape()),
+            key(pose(head = 10f, fn = Leg(80f, 80f), bn = Leg(100f, 100f), tail = 50f, turn = -180f, stretch = 0.88f, face = s), 170, Ground.Shape()),
+            key(pose(head = 5f, fn = Leg(75f, 85f), bn = Leg(105f, 110f), tail = 40f, turn = -174f, stretch = 1.02f, face = s), 380, Ground.Shape(0.05f)),
+            key(pose(head = 10f, fn = Leg(60f, 100f), bn = Leg(100f, 140f), tail = 30f, turn = -180f, face = d), 300, Ground.Shape()),
+            key(pose(head = 10f, fn = Leg(95f, 110f), bn = Leg(70f, 110f), tail = 50f, turn = -180f, face = d), 300, Ground.Shape()),
+            key(pose(head = 10f, fn = Leg(60f, 100f), bn = Leg(100f, 140f), tail = 30f, turn = -180f, face = d), 260, Ground.Shape()),
+            key(pose(pitch = -10f, fn = Leg(60f, 110f), bn = Leg(70f, 120f), turn = -90f), 260, Ground.Shape()),
             key(pose(stretch = 0.94f, turn = 3f), 250),
             key(pose(), 200),
         )

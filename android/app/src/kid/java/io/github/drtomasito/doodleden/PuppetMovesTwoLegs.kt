@@ -106,8 +106,8 @@ internal object TwoLegMoves {
      * the foot comes down with both knees giving (the body dips and squashes); then the other side.
      */
     private fun walk(): List<Key> {
-        val up = pose(lean = -4f, head = 3f, legL = 50f, shinL = 92f, armL = 97f, foreL = 96f, armR = 128f, foreR = 140f, tail = 12f, wings = FOLD + 3f, stretch = 1.02f)
-        val down = pose(legL = 76f, shinL = 100f, legR = 104f, shinR = 80f, armL = 75f, foreL = 68f, armR = 105f, foreR = 112f, stretch = 0.97f)
+        val up = pose(lean = -4f, head = 3f, legL = 28f, shinL = 96f, armL = 96f, foreL = 95f, armR = 140f, foreR = 150f, tail = 12f, wings = FOLD + 3f, stretch = 1.02f)
+        val down = pose(legL = 74f, shinL = 104f, legR = 106f, shinR = 76f, armL = 68f, foreL = 62f, armR = 112f, foreR = 118f, stretch = 0.97f)
         return listOf(key(up, 300), key(down, 300), key(mirror(up), 300), key(mirror(down), 300))
     }
 
@@ -116,7 +116,7 @@ internal object TwoLegMoves {
      * ground for a moment, fists pumping opposite, the body leaning over; a landing squash between.
      */
     private fun run(): List<Key> {
-        val up = pose(lean = -6f, head = 4f, legL = 32f, shinL = 100f, legR = 96f, shinR = 88f, armL = 100f, foreL = 40f, armR = 135f, foreR = 225f, tail = -20f, wings = FOLD + 10f, stretch = 1.04f)
+        val up = pose(lean = -6f, head = 4f, legL = 10f, shinL = 100f, legR = 96f, shinR = 88f, armL = 100f, foreL = 40f, armR = 135f, foreR = 225f, tail = -20f, wings = FOLD + 10f, stretch = 1.04f)
         val down = pose(legL = 70f, shinL = 108f, legR = 110f, shinR = 72f, armL = 72f, foreL = -2f, armR = 108f, foreR = 182f, stretch = 0.93f)
         return listOf(key(up, 170, Ground.Feet(0.05f)), key(down, 170), key(mirror(up), 170, Ground.Feet(0.05f)), key(mirror(down), 170))
     }

@@ -21,6 +21,8 @@ import java.lang.ref.WeakReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -290,6 +292,7 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
 
     /** Fill left (a brush or the eraser chosen). */
     fun leaveFill() {
+        snipChosen = false // M14: a brush, the eraser or another layer ends Snip too
         if (filling) vm.endFilling()
     }
 
@@ -357,6 +360,47 @@ class KidColoring internal constructor(private val vm: CanvasViewModel, private 
             AppLog.i(TAG, "magic scribble filled $filled shapes")
             if (vm.session === s) vm.refresh()
             ColoringRules.magicSaid(filled)?.let { vm.message = it }
+        }
+    }
+
+    // ---- M14: Snip ----
+
+    /** Snip chosen (it works on the Outline only: see [snipping]). */
+    var snipChosen by mutableStateOf(false)
+        private set
+
+    /** Snip is at work: a pen swipe on the canvas snips the Outline's lines, and draws nothing. */
+    val snipping: Boolean get() = ColoringRules.snipOn(snipChosen, picture?.current)
+
+    /** The swipe going on, shown over the canvas (window pixels, x then y). */
+    var snipTrail by mutableStateOf<List<Float>>(emptyList())
+        private set
+
+    /** Snip tapped (on the Outline): chosen, or left again (back to the brush). */
+    fun toggleSnip() {
+        if (!ColoringRules.snipOffered(picture?.current)) return
+        snipChosen = !snipChosen
+    }
+
+    /** The canvas view's touches: the pen's swipe taken while Snip is at work (see [SnipTouch]). */
+    internal val snipTouch: SnipTouch = SnipTouch(on = { snipping }, trail = { snipTrail = it }, done = ::snipAt)
+
+    /** One snip at a time, in the order swiped. */
+    private val snipTurns = Mutex()
+
+    /** A swipe's [points] (the canvas view's pixels) snipped by the engine, off the main thread: one undo step. */
+    private fun snipAt(points: List<Float>) {
+        val s = vm.session ?: return
+        vm.viewModelScope.launch {
+            val pieces = try {
+                snipTurns.withLock { withContext(Dispatchers.Default) { s.snip(points).toInt() } }
+            } catch (e: Exception) {
+                AppLog.e(TAG, "snip failed", e)
+                -1
+            }
+            AppLog.i(TAG, "snip took $pieces pieces")
+            if (vm.session === s) vm.refresh()
+            ColoringRules.snipSaid(pieces)?.let { vm.message = it }
         }
     }
 

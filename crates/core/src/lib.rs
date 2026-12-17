@@ -118,6 +118,8 @@ mod lost;
 mod low_storage_tests;
 // Magic scribble (kid app, M7)
 mod magic_scribble;
+// Snip (kid app, M14)
+mod snip_lines;
 #[cfg(test)]
 mod many_brushes_tests;
 mod memory_ceiling;

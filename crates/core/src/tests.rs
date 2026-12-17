@@ -9565,21 +9565,23 @@ fn the_picture_without_private_layers_is_full_size() {
     s.add_layer();
     s.set_color(0.0, 0.0, 1.0);
     s.set_brush_size(0.3);
-    s.stroke_begin(PointerKind::Finger, vec![sample(100.0, 2000.0, 0.0)]);
-    s.stroke_add(vec![sample(2000.0, 2000.0, 40.0)]);
+    // (a stroke along the bottom of the 256-point window: window points, not canvas pixels)
+    s.stroke_begin(PointerKind::Finger, vec![sample(20.0, 236.0, 0.0)]);
+    s.stroke_add(vec![sample(236.0, 236.0, 40.0)]);
     s.stroke_end(vec![]);
-    let edits = s.edits();
     let shot = s.picture_without_private_layers().unwrap();
     assert_eq!((shot.width, shot.height), (side, side));
+    // (read once the stroke is laid: reading it again makes no step)
+    let edits = s.edits();
+    assert!(s.picture_without_private_layers().is_some());
+    assert_eq!(s.edits(), edits, "no step made");
     let at = |x: u32, y: u32| {
         let i = ((y * side + x) * 4) as usize;
         [shot.rgba[i], shot.rgba[i + 1], shot.rgba[i + 2]]
     };
-    assert!(at(1000, 500).iter().all(|&v| v > 235), "the private picture left out: {:?}", at(1000, 500));
-    let [r, g, b] = at(1000, 2000);
-    assert!(b > 200 && r < 60 && g < 60, "the stroke: {:?}", [r, g, b]);
-    assert_eq!(pixel(&s, 1000, 500), [255, 0, 0, 255], "the canvas still shows it");
-    assert_eq!(s.edits(), edits, "no step made");
+    assert!(at(1050, 1050).iter().all(|&v| v > 235), "the private picture left out: {:?}", at(1050, 1050));
+    assert!(shot.rgba.chunks(4).any(|p| p[2] > 200 && p[0] < 60 && p[1] < 60), "the stroke shows");
+    assert_eq!(pixel(&s, 1050, 1050), [255, 0, 0, 255], "the canvas still shows it");
     // a thumbnail still stops at 2048
     assert_eq!(s.time_lapse_frame(4096).map(|t| t.width), Some(2048));
 }

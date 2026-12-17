@@ -60,6 +60,7 @@ internal fun KidDrawing(engine: KidEngine) {
         snapshotFlow { engine.canUndo }.collect { if (it) engine.drew() }
     }
     LaunchedEffect(engine.history) { engine.history.watch() } // M6: the history followed, its pictures taken
+    LaunchedEffect(engine.lapse) { engine.lapse.watch() } // P3 (B38): KidLapse.kt
     // the app back in front: the engine's settings read again put its own fit back, so ours is told again
     LifecycleResumeEffect(engine) {
         engine.keepClear()
@@ -144,6 +145,8 @@ internal fun KidDrawing(engine: KidEngine) {
                 moreBrushes = false
             },
             onClose = { moreBrushes = false },
+            preview = engine.brushLooks::picture, // P3 (B11)
+            loadPreviews = { engine.brushLooks.load(specials.map { it.first }) }, // P3
         )
     }
     KidFlipSheets(engine) // flip book: its panels, and Saving… while its movie is made

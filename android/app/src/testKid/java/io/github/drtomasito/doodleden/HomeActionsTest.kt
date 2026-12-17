@@ -32,8 +32,9 @@ class HomeActionsTest {
 
     private val tapped = mutableListOf<String>()
 
-    private val labels = listOf("New drawing", "New coloring picture", "New flip book", "Scan a drawing")
-    private val glyphs = listOf(KidGlyph.DRAWING, KidGlyph.CRAYON, KidGlyph.FLIP_BOOK, KidGlyph.SCAN)
+    // P3: up to eight (the last four stand-ins for ways to start still to come)
+    private val labels = listOf("New drawing", "New coloring picture", "New flip book", "Scan a drawing", "New comic", "New character", "Draw together", "Make a movie")
+    private val glyphs = listOf(KidGlyph.DRAWING, KidGlyph.CRAYON, KidGlyph.FLIP_BOOK, KidGlyph.SCAN, KidGlyph.COMIC, KidGlyph.PENCIL, KidGlyph.SPARKLE, KidGlyph.FLIP_BOOK)
 
     private fun showAndCheck(count: Int) {
         val actions = (0 until count).map { i -> HomeAction(labels[i], glyphs[i], Color.Blue) { tapped += labels[i] } }
@@ -68,4 +69,24 @@ class HomeActionsTest {
     @Test
     @Config(qualifiers = "w800dp-h1280dp")
     fun threeFitUpright() = showAndCheck(3)
+
+    // P3: five to eight show as tiles
+
+    @Test
+    fun fiveFitWide() = showAndCheck(5)
+
+    @Test
+    fun eightFitWide() = showAndCheck(8)
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun fiveFitUpright() = showAndCheck(5)
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun eightFitUpright() = showAndCheck(8)
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp")
+    fun sevenFitLyingDown() = showAndCheck(7)
 }

@@ -280,7 +280,8 @@ private fun ScanControls(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (mode == ScanMode.COLORS) "Your colors" else "Your lines", color = Kid.Ink, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
         ScanChoice(mode, onMode, Modifier.fillMaxWidth()) // M5
-        ScanSlider("Lighter / darker lines", "Lighter", "Darker", darker, onDarker)
+        // P3: with Keep my colors it lightens or darkens the whole picture, not only the lines
+        ScanSlider(if (mode == ScanMode.COLORS) "Lighter / darker" else "Lighter / darker lines", "Lighter", "Darker", darker, onDarker)
         ScanSlider("Clean up specks", "Fewer", "More", specks, onSpecks)
         KidWideButton("Use it", KidGlyph.CRAYON, Kid.Accent, Color.White, Modifier.fillMaxWidth(), height = 80.dp, paint = Color.White.copy(alpha = 0.25f), onClick = onUse)
         KidWideButton("Try again", KidGlyph.PHOTO, Kid.Button, Kid.Ink, Modifier.fillMaxWidth(), height = 72.dp, onClick = onTryAgain)

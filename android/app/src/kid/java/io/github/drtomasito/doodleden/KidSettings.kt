@@ -21,6 +21,7 @@ internal enum class DrawingControl(val label: String, val explain: String) {
     RECENT_COLORS("Recent colors", "The colours used last"),
     SAVE_PHOTOS("Save to Photos", "A copy still goes to Photos on leaving"),
     HIDE("Hide", "Puts the buttons away to show the whole page"),
+    FLIP_BOOK("Flip book", "Turns a drawing into a flip book's frames"), // M15's button
 }
 
 /** The settings as they are now (plain values, for the rules and the panel). */
@@ -44,6 +45,7 @@ internal object SettingsRules {
         DrawingControl.RECENT_COLORS,
         DrawingControl.SAVE_PHOTOS,
         DrawingControl.HIDE,
+        DrawingControl.FLIP_BOOK,
     )
 
     /** Whether the home screen shows its button [label]: all of them, or with Toddler Setting only New drawing. */

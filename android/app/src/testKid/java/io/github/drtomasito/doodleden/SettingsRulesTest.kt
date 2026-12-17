@@ -88,7 +88,7 @@ class SettingsRulesTest {
 
     @Test
     fun aboutEightControlsWithShortLabels() {
-        assertEquals(8, DrawingControl.entries.size)
+        assertEquals(9, DrawingControl.entries.size) // M15 added Flip book
         for (c in DrawingControl.entries) {
             assertTrue(c.label, c.label.length <= 16)
             assertTrue(c.explain, c.explain.isNotBlank())

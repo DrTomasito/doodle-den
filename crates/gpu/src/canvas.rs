@@ -47,6 +47,9 @@ pub use window_check::{WindowFault, WindowStep, Windows};
 
 const LAYER_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
+/// The longest side a thumbnail of the canvas is read back at.
+const THUMBNAIL_MOST: u32 = 2048;
+
 /// The id the next canvas made takes (see [`Canvas::id`]).
 static NEXT_CANVAS: AtomicU64 = AtomicU64::new(1);
 
@@ -16305,11 +16308,23 @@ impl Canvas {
         max_side: u32,
         left_out: &[LayerId],
     ) -> PendingThumbnail {
+        self.start_composite_without(gpu, doc, max_side.clamp(1, THUMBNAIL_MOST), left_out)
+    }
+
+    /// [`Canvas::start_composite_thumbnail_without`] at the canvas's own size, however large (a
+    /// picture saved without its private layers: the kid edition's Sketch, bug B33).
+    pub fn start_composite_full_without(&mut self, gpu: &Gpu, doc: &mut Document, left_out: &[LayerId]) -> PendingThumbnail {
+        let side = self.width.max(self.height).max(1);
+        self.start_composite_without(gpu, doc, side, left_out)
+    }
+
+    /// The composite without `left_out`, scaled to fit `side` pixels (never enlarged), started.
+    fn start_composite_without(&mut self, gpu: &Gpu, doc: &mut Document, side: u32, left_out: &[LayerId]) -> PendingThumbnail {
         if left_out.is_empty() {
             if !self.busy() {
                 self.render(gpu, doc, None);
             }
-            return self.start_sample_view(gpu, &self.composite_view, self.full(), max_side);
+            return self.start_sample_view_within(gpu, &self.composite_view, self.full(), side);
         }
         self.render(gpu, doc, None);
         let mut shown = doc.clone();
@@ -16318,7 +16333,7 @@ impl Canvas {
         }
         self.invalidate();
         self.render_finished(gpu, &mut shown);
-        let thumbnail = self.start_sample_view(gpu, &self.composite_view, self.full(), max_side);
+        let thumbnail = self.start_sample_view_within(gpu, &self.composite_view, self.full(), side);
         self.invalidate();
         self.render_finished(gpu, doc);
         thumbnail
@@ -16337,7 +16352,18 @@ impl Canvas {
 
     /// [`Canvas::sample_view`] started: the copy back queued, the pixels waited for later.
     fn start_sample_view(&self, gpu: &Gpu, source: &wgpu::TextureView, rect: IRect, max_side: u32) -> PendingThumbnail {
-        let side = max_side.clamp(1, 2048) as f32;
+        self.start_sample_view_within(gpu, source, rect, max_side.clamp(1, THUMBNAIL_MOST))
+    }
+
+    /// [`Canvas::start_sample_view`] with no limit but `max_side` (at least 1).
+    fn start_sample_view_within(
+        &self,
+        gpu: &Gpu,
+        source: &wgpu::TextureView,
+        rect: IRect,
+        max_side: u32,
+    ) -> PendingThumbnail {
+        let side = max_side.max(1) as f32;
         let (rw, rh) = (rect.width().max(1) as f32, rect.height().max(1) as f32);
         let scale = (side / rw).min(side / rh).min(1.0);
         let (w, h) = (((rw * scale).round() as u32).max(1), ((rh * scale).round() as u32).max(1));

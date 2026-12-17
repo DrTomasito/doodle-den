@@ -156,31 +156,75 @@ class PuppetMovesTest {
     }
 
     @Test
-    fun walkingAndRunningOnFourLegsNoTwoLegsOfAPairMoveTogether() {
+    fun onFourLegsTheWalkTakesEachLegInTurnAndTheRunBounds() {
         val doll = PuppetMoves.doll(MoveRig.FOUR_LEGS)
-        val pairs = listOf(
-            PuppetSkeletons.FRONT_LEG_1_UPPER to PuppetSkeletons.FRONT_LEG_2_UPPER,
-            PuppetSkeletons.BACK_LEG_1_UPPER to PuppetSkeletons.BACK_LEG_2_UPPER,
-        )
-        for (kind in listOf(MoveKind.WALK, MoveKind.RUN)) {
-            val move = PuppetMoves.move(kind, MoveRig.FOUR_LEGS)!!
-            val pics = PuppetPlay.pictures(doll, move, fps)
-            for ((near, far) in pairs) {
-                val apart = pics.maxOf { p -> PuppetSolve.angles(doll, p).let { abs(PuppetMath.turn(it.getValue(near), it.getValue(far))) } }
-                assertTrue("$kind: $near and $far are apart ($apart)", apart > 15f)
-            }
+        val h = PuppetSolve.height(doll)
+        val stand = PuppetSolve.bonePlaces(doll, PuppetSkeletons.standingPose(Skeleton.FOUR_LEGS))
+        val ground = stand.getValue(PuppetSkeletons.BACK_LEG_1_LOWER).tip.y
+        val paws = listOf(PuppetSkeletons.FRONT_LEG_1_LOWER, PuppetSkeletons.FRONT_LEG_2_LOWER, PuppetSkeletons.BACK_LEG_1_LOWER, PuppetSkeletons.BACK_LEG_2_LOWER)
+        // the run: one round of pictures, each paw's height above the ground line
+        val run = PuppetMoves.move(MoveKind.RUN, MoveRig.FOUR_LEGS)!!
+        val pics = PuppetPlay.pictures(doll, run, fps)
+        val n = pics.size
+        val places = pics.map { PuppetSolve.bonePlaces(doll, it) }
+        val height = places.map { pl -> paws.map { (ground - pl.getValue(it).tip.y) / h } }
+        // each paw comes down onto the ground line (not hovering, not under it) and lifts well off it
+        for ((i, paw) in paws.withIndex()) {
+            val low = height.minOf { it[i] }
+            assertTrue("$paw lands on the ground line ($low)", low in -0.01f..0.01f)
+            assertTrue("$paw lifts (${height.maxOf { it[i] }})", height.maxOf { it[i] } > 0.08f)
+        }
+        // when each paw lands: the picture it comes down onto the ground, from well above it
+        fun landing(i: Int): Int {
+            val lands = (0 until n).filter { k -> height[k][i] <= 0.01f && (1..n / 4).any { b -> height[((k - b) % n + n) % n][i] > 0.03f } && height[((k - 1) % n + n) % n][i] > 0.01f }
+            assertEquals("${paws[i]} lands once a round ($lands)", 1, lands.size)
+            return lands.single()
+        }
+        val land = paws.indices.map { landing(it) }
+        fun gap(a: Int, b: Int) = minOf(((a - b) % n + n) % n, ((b - a) % n + n) % n)
+        for ((near, far, pair) in listOf(Triple(0, 1, "front"), Triple(2, 3, "back"))) {
+            val g = gap(land[near], land[far])
+            assertTrue("the $pair paws land close together but not at once (${g} of $n pictures)", g >= 2 && g <= n / 6)
+        }
+        val fb = gap(minOf(land[0], land[1]), minOf(land[2], land[3]))
+        assertTrue("front and back land out of step ($land of $n)", fb >= n / 4)
+        // the body travels up and down (a hand's breadth, not a tremble)
+        val body = places.map { (ground - it.getValue(PuppetSkeletons.BODY).joint.y) / h }
+        assertTrue("the body rises and falls (${body.max() - body.min()})", body.max() - body.min() > 0.1f)
+        // gathered: all four paws under the body; stretched out: front paws reaching ahead of the shoulders and back paws trailing behind the hips, all off the ground
+        fun x(pl: Map<String, BonePlace>, bone: String, tip: Boolean = true) = if (tip) pl.getValue(bone).tip.x else pl.getValue(bone).joint.x
+        val gathered = places.indices.filter { k ->
+            val pl = places[k]
+            val shoulder = x(pl, PuppetSkeletons.FRONT_LEG_1_UPPER, false)
+            val hip = x(pl, PuppetSkeletons.BACK_LEG_1_UPPER, false)
+            paws.take(2).all { x(pl, it) < shoulder } && paws.drop(2).all { x(pl, it) > hip }
+        }
+        assertTrue("it gathers its paws under its body", gathered.isNotEmpty())
+        val stretched = places.indices.filter { k ->
+            val pl = places[k]
+            val shoulder = x(pl, PuppetSkeletons.FRONT_LEG_1_UPPER, false)
+            val hip = x(pl, PuppetSkeletons.BACK_LEG_1_UPPER, false)
+            paws.take(2).all { x(pl, it) > shoulder + 0.05f * h } && paws.drop(2).all { x(pl, it) < hip - 0.05f * h } && height[k].all { it > 0.03f }
+        }
+        assertTrue("it flies stretched out", stretched.isNotEmpty())
+        // the walk's pairs: near and far about half a round apart
+        val walkMove = PuppetMoves.move(MoveKind.WALK, MoveRig.FOUR_LEGS)!!
+        val wl = lifts(doll, walkMove, paws)
+        val wn = wl.size
+        val wtops = paws.indices.map { i -> argMax(wl.map { it[i] }) }
+        for ((near, far) in listOf(0 to 1, 2 to 3)) {
+            val g = ((wtops[near] - wtops[far]) % wn + wn) % wn
+            assertTrue("the walk's ${paws[near]} and ${paws[far]} half a round apart ($wtops of $wn)", abs(g - wn / 2) <= wn / 12 + 1)
         }
         // the walk: each paw in turn (near back, near front, far back, far front), a quarter of a round apart
-        val walk = PuppetMoves.move(MoveKind.WALK, MoveRig.FOUR_LEGS)!!
-        val paws = listOf(PuppetSkeletons.BACK_LEG_1_LOWER, PuppetSkeletons.FRONT_LEG_1_LOWER, PuppetSkeletons.BACK_LEG_2_LOWER, PuppetSkeletons.FRONT_LEG_2_LOWER)
-        val lift = lifts(doll, walk, paws)
-        val n = lift.size
-        val tops = paws.indices.map { i -> argMax(lift.map { it[i] }) }
+        val order = listOf(PuppetSkeletons.BACK_LEG_1_LOWER, PuppetSkeletons.FRONT_LEG_1_LOWER, PuppetSkeletons.BACK_LEG_2_LOWER, PuppetSkeletons.FRONT_LEG_2_LOWER)
+        val lift = lifts(doll, walkMove, order)
+        val tops = order.indices.map { i -> argMax(lift.map { it[i] }) }
         for (i in 1 until 4) {
-            val gap = ((tops[i] - tops[i - 1]) % n + n) % n
-            assertTrue("the walk's paws lift in turn ($tops of $n)", abs(gap - n / 4) <= n / 12 + 1)
+            val g = ((tops[i] - tops[i - 1]) % wn + wn) % wn
+            assertTrue("the walk's paws lift in turn ($tops of $wn)", abs(g - wn / 4) <= wn / 12 + 1)
         }
-        for (i in paws.indices) assertTrue("each paw lifts (${lift.maxOf { it[i] }})", lift.maxOf { it[i] } > 0.04f)
+        for (i in order.indices) assertTrue("each paw lifts (${lift.maxOf { it[i] }})", lift.maxOf { it[i] } > 0.04f)
     }
 
     /** The lowest point of [pose] above the ground (character heights): its feet, or for one piece its picture. */

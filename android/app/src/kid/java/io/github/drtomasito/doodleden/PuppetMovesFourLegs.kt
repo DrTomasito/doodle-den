@@ -8,7 +8,7 @@ import kotlin.math.sin
 // leg really points (0 forward, 90 down, 180 back), whatever the body's pitch, so planted paws stay
 // planted; each knee bends one way only (the paw goes back). A walk moves the legs one after
 // another (near hind, near front, far hind, far front), so no two legs of a pair ever move
-// together; a run gallops with the legs of a pair just apart; a jump crouches, springs with the
+// together; a run bounds (gathered, push, fly stretched out, front paws land, hind legs swing under); a jump crouches, springs with the
 // front up, tucks, lands front first and squashes.
 
 internal object FourLegMoves {
@@ -98,27 +98,31 @@ internal object FourLegMoves {
     }
 
     /**
-     * A bounding gallop in 0.6 s: gathered (all paws under, off the ground), the hind legs land and
-     * push while the front reaches, stretched out flying, the front legs land; the legs of each
-     * pair a little apart, the body rocking.
+     * A bound in 0.63 s, as a running dog or hare does it: gathered (all four paws under the body,
+     * the back hunched, the hind paws landing), the hind legs push off while the front ones reach,
+     * flying stretched out (front legs forward, hind legs trailing, the body high and level), the
+     * front paws land (nose a little down), then the hind legs swing in under the body to land
+     * again. The near leg of each pair lands a moment before the far one.
      */
     private fun run(): List<Key> {
-        val front = listOf(Leg(100f, 140f), Leg(45f, 55f), Leg(50f, 60f), Leg(86f, 92f))
-        val back = listOf(Leg(55f, 85f), Leg(80f, 88f), Leg(122f, 128f), Leg(88f, 135f))
-        val pitch = listOf(2f, -8f, -3f, 7f)
-        val lift = listOf(0.07f, 0f, 0.09f, 0f)
-        val stretch = listOf(0.95f, 1.02f, 1.06f, 0.98f)
-        val tail = listOf(-15f, 5f, 20f, 0f)
-        return (0 until 4).map { k ->
-            key(
-                pose(
-                    pitch = pitch[k], head = -pitch[k] * 0.6f,
-                    fn = cycle(front, k + 0.35f), ff = cycle(front, k + 0f), bn = cycle(back, k + 0.35f), bf = cycle(back, k + 0f),
-                    tail = tail[k], stretch = stretch[k],
-                ),
-                150, Ground.Feet(lift[k]),
-            )
-        }
+        fun k(ms: Int, pitch: Float, fn: Leg, ff: Leg, bn: Leg, bf: Leg, stretch: Float, head: Float, tail: Float, lift: Float = 0f) =
+            key(pose(pitch = pitch, head = head, fn = fn, ff = ff, bn = bn, bf = bf, tail = tail, stretch = stretch), ms, Ground.Feet(lift))
+        return listOf(
+            // gathered: the near hind paw lands under the belly, the front legs folded up, the back hunched
+            k(50, -3f, fn = Leg(120f, 165f), ff = Leg(112f, 150f), bn = Leg(44f, 104f), bf = Leg(52f, 126f), stretch = 1.08f, head = 8f, tail = -10f),
+            // the far hind paw lands beside it; the front legs start to reach
+            k(80, -6f, fn = Leg(70f, 120f), ff = Leg(85f, 135f), bn = Leg(70f, 130f), bf = Leg(46f, 106f), stretch = 1.04f, head = 2f, tail = 0f),
+            // the push off the hind legs (the near one first), the front legs reaching, nose up
+            k(100, -10f, fn = Leg(45f, 62f), ff = Leg(52f, 70f), bn = Leg(122f, 128f), bf = Leg(112f, 120f), stretch = 1f, head = -4f, tail = 10f),
+            // flying, stretched out: front legs forward, hind legs trailing, the body high and level
+            k(140, 2f, fn = Leg(26f, 34f), ff = Leg(30f, 40f), bn = Leg(148f, 154f), bf = Leg(144f, 150f), stretch = 0.9f, head = -2f, tail = 25f, lift = 0.28f),
+            // the near front paw lands, nose a little down
+            k(60, 8f, fn = Leg(66f, 70f), ff = Leg(50f, 56f), bn = Leg(128f, 160f), bf = Leg(132f, 158f), stretch = 0.96f, head = 8f, tail = 5f),
+            // the far front paw lands; the hind legs swing forward
+            k(70, 6f, fn = Leg(96f, 118f), ff = Leg(68f, 72f), bn = Leg(100f, 150f), bf = Leg(110f, 155f), stretch = 1f, head = 8f, tail = -5f),
+            // the hind legs swing in under the body, the near front paw lifting
+            k(110, 3f, fn = Leg(108f, 130f), ff = Leg(96f, 116f), bn = Leg(58f, 128f), bf = Leg(70f, 140f), stretch = 1.05f, head = 6f, tail = -15f),
+        )
     }
 
     /** A crouch, the spring (front up, hind legs pushing back), tucked at the top, the front legs reaching down, landing in a squash, standing. */

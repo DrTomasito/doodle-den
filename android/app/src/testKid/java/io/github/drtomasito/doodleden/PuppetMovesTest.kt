@@ -21,6 +21,14 @@ class PuppetMovesTest {
     private fun shiftStep(a: Pose, b: Pose): Float =
         maxOf(abs(a.shift.x - b.shift.x), abs(a.shift.y - b.shift.y), abs(a.shift.stretch - b.shift.stretch), abs(PuppetMath.turn(a.shift.turn, b.shift.turn)) / 100f)
 
+    /** How far the whole body moves from [a] to [b]: across, up and down, size, stretch, turn (degrees). */
+    private fun shiftParts(a: Pose, b: Pose): List<Float> = listOf(
+        abs(a.shift.x - b.shift.x), abs(a.shift.y - b.shift.y), abs(a.shift.size - b.shift.size),
+        abs(a.shift.stretch - b.shift.stretch), abs(PuppetMath.turn(a.shift.turn, b.shift.turn)),
+    )
+
+    private val SHIFT_PARTS = listOf("place across", "place up", "size", "stretch", "turn")
+
     private fun places(puppet: Puppet, pose: Pose) = PuppetSolve.bonePlaces(puppet, pose)
 
     /** Every rig's moves, with the doll they are played on. */
@@ -73,12 +81,21 @@ class PuppetMovesTest {
             val steps = pictures.zipWithNext { a, b -> turnsStep(doll, a, b) }
             val shifts = pictures.zipWithNext { a, b -> shiftStep(a, b) }
             if (move.end != SmoothEnd.ONCE) {
-                // the last picture of a round runs into the first: the step across the seam is like any other
+                // the last picture of a round runs into the first: the step across the seam is no
+                // bigger than the biggest step inside one round (which leaves the seam out)
                 val round = PuppetPlay.roundLength(move).toFloat()
+                val inside = PuppetPlay.pictures(doll, move, fps, 1)
                 val last = PuppetPlay.poseAt(doll, move, round - 1000f / fps, PuppetPlay.FOREVER)
                 val first = PuppetPlay.poseAt(doll, move, 0f, PuppetPlay.FOREVER)
-                assertTrue("$rig ${move.id} seam (${turnsStep(doll, last, first)} vs ${steps.max()})", turnsStep(doll, last, first) <= steps.max() + 0.5f)
-                assertTrue("$rig ${move.id} seam shift", shiftStep(last, first) <= shifts.max() + 0.005f)
+                assertTrue("one round's pictures stop short of the seam", inside.size >= 2 && inside.size * 1000f / fps < round + 1000f / fps)
+                val bones = inside.zipWithNext { a, b -> turnsStep(doll, a, b) }.max()
+                assertTrue("$rig ${move.id} seam (${turnsStep(doll, last, first)} vs $bones)", turnsStep(doll, last, first) <= bones * 1.05f + 0.2f)
+                val parts = inside.zipWithNext { a, b -> shiftParts(a, b) }
+                for (i in shiftParts(last, first).indices) {
+                    val most = parts.maxOf { it[i] }
+                    val seam = shiftParts(last, first)[i]
+                    assertTrue("$rig ${move.id} seam shift ${SHIFT_PARTS[i]} ($seam vs $most)", seam <= most * 1.05f + 1e-4f)
+                }
             } else {
                 val start = move.frames.first().pose
                 val end = move.frames.last().pose

@@ -35,6 +35,13 @@ enum class MoveKind(val id: String, val title: String, val label: String, val lo
 /** What kind of character a move is written for: A1's three skeletons, and a character of one piece (one picture, no limbs). */
 enum class MoveRig { TWO_LEGS, WINGS, FOUR_LEGS, ONE_PIECE }
 
+/**
+ * Which version of a move a character gets: as written for its kind; the whole-body version (it
+ * has no legs, or one, for a move that needs them; no arm to wave with); or as written on the
+ * other side (it has only the other arm, or only the far front paw, to wave with).
+ */
+enum class MoveVersion { AS_WRITTEN, WHOLE_BODY, OTHER_SIDE }
+
 /** How a key frame stands on the ground (lifts in character heights). */
 internal sealed class Ground {
     /** Its lowest foot [lift] above the ground (0: standing on it). */
@@ -136,8 +143,52 @@ object PuppetMoves {
     /** [kind] fitted to [puppet], or null if [puppet] can't do it (no wings to Flap, no tail to Wag). */
     fun move(kind: MoveKind, puppet: Puppet): Move? {
         if (kind !in kindsFor(puppet)) return null
-        val keys = keys(kind, rigOf(puppet)) ?: return null
+        val rig = rigOf(puppet)
+        val keys = when (versionFor(kind, puppet)) {
+            MoveVersion.AS_WRITTEN -> keys(kind, rig)
+            MoveVersion.WHOLE_BODY -> WholeBodyMoves.keys(kind, rig)
+            MoveVersion.OTHER_SIDE -> keys(kind, rig)?.map { k -> k.copy(pose = PuppetSolve.mirror(if (rig == MoveRig.FOUR_LEGS) Skeleton.FOUR_LEGS else Skeleton.WINGS, k.pose)) }
+        } ?: return null
         return fit(kind, puppet, keys)
+    }
+
+    /** The moves that need legs: without any, a character does them with its whole body. */
+    private val NEED_LEGS = setOf(MoveKind.WALK, MoveKind.RUN, MoveKind.JUMP, MoveKind.KARATE_KICK)
+
+    /** The moves that need two legs on a character that stands on two: on one leg it hops them (a jump it can do on one). */
+    private val NEED_TWO_LEGS = setOf(MoveKind.WALK, MoveKind.RUN, MoveKind.KARATE_KICK)
+
+    /**
+     * Which version of [kind] [puppet] gets, by the limbs it has (a limb counts if either of its
+     * bones is there): no legs, the whole-body Walk, Run, Jump and Karate kick; one leg of two, it
+     * hops Walk, Run and Karate kick on it (and jumps on it); no left arm, it waves the right (no
+     * arms, it wiggles); on four legs, no near front leg, it waves the far one (none, it wiggles).
+     */
+    fun versionFor(kind: MoveKind, puppet: Puppet): MoveVersion {
+        val rig = rigOf(puppet)
+        if (rig == MoveRig.ONE_PIECE) return MoveVersion.AS_WRITTEN
+        fun has(vararg bones: String) = bones.any { puppet.bone(it) != null }
+        val legs = if (rig == MoveRig.FOUR_LEGS) {
+            listOf(
+                has(PuppetSkeletons.FRONT_LEG_1_UPPER, PuppetSkeletons.FRONT_LEG_1_LOWER), has(PuppetSkeletons.FRONT_LEG_2_UPPER, PuppetSkeletons.FRONT_LEG_2_LOWER),
+                has(PuppetSkeletons.BACK_LEG_1_UPPER, PuppetSkeletons.BACK_LEG_1_LOWER), has(PuppetSkeletons.BACK_LEG_2_UPPER, PuppetSkeletons.BACK_LEG_2_LOWER),
+            ).count { it }
+        } else {
+            listOf(has(PuppetSkeletons.LEG_LEFT_UPPER, PuppetSkeletons.LEG_LEFT_LOWER), has(PuppetSkeletons.LEG_RIGHT_UPPER, PuppetSkeletons.LEG_RIGHT_LOWER)).count { it }
+        }
+        return when {
+            kind in NEED_LEGS && legs == 0 -> MoveVersion.WHOLE_BODY
+            kind in NEED_TWO_LEGS && legs == 1 && rig != MoveRig.FOUR_LEGS -> MoveVersion.WHOLE_BODY
+            kind != MoveKind.WAVE -> MoveVersion.AS_WRITTEN
+            rig == MoveRig.FOUR_LEGS -> when {
+                has(PuppetSkeletons.FRONT_LEG_1_UPPER, PuppetSkeletons.FRONT_LEG_1_LOWER) -> MoveVersion.AS_WRITTEN
+                has(PuppetSkeletons.FRONT_LEG_2_UPPER, PuppetSkeletons.FRONT_LEG_2_LOWER) -> MoveVersion.OTHER_SIDE
+                else -> MoveVersion.WHOLE_BODY
+            }
+            has(PuppetSkeletons.ARM_LEFT_UPPER, PuppetSkeletons.ARM_LEFT_LOWER) -> MoveVersion.AS_WRITTEN
+            has(PuppetSkeletons.ARM_RIGHT_UPPER, PuppetSkeletons.ARM_RIGHT_LOWER) -> MoveVersion.OTHER_SIDE
+            else -> MoveVersion.WHOLE_BODY
+        }
     }
 
     /** [kind] as written for [rig], fitted to that rig's own doll ([doll]); null if it is not written for it. */

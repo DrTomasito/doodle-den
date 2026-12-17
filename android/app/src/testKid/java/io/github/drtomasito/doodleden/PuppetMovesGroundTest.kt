@@ -26,10 +26,10 @@ class PuppetMovesGroundTest {
         return low
     }
 
-    /** Where [puppet] stands (page y): its lowest foot standing, or with no feet its lowest point as drawn. */
+    /** Where [puppet] stands (page y): its lowest foot standing, or with no feet its lowest point standing (one piece: as drawn). */
     private fun ground(puppet: Puppet): Float {
         val has = puppet.bones.map { it.name }.filter { it in feet }
-        if (has.isEmpty()) return lowest(puppet, Pose())
+        if (has.isEmpty()) return lowest(puppet, if (puppet.bones.size < 2) Pose() else PuppetSkeletons.standingPose(puppet.skeleton))
         val places = PuppetSolve.bonePlaces(puppet, PuppetSkeletons.standingPose(puppet.skeleton))
         return has.maxOf { places.getValue(it).tip.y }
     }

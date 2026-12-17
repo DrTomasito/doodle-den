@@ -210,6 +210,7 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
             }
             if (trays && !sizeBelow && engine.settings.shows(DrawingControl.SIZE)) sizePanel(Modifier.weight(1f, fill = false).width(SLIDER_MOST)) // M6: else below; P5: as the settings say
         }
+        if (trays && !sizeBelow && engine.settings.shows(DrawingControl.FLIP_BOOK)) KidFlipBookButton(engine) // M15: the flip book's strip, opened and closed (KidFlipFrom.kt); P5: as the settings say
         // stay inside on an ordinary drawing: strokes keep between the lines of the whole picture
         if (trays && ColoringRules.drawingStayInsideOffered(engine.coloring.picture != null, engine.flip.isFlipBook) && engine.settings.shows(DrawingControl.STAY_INSIDE)) { // P5
             KidPanel {
@@ -240,7 +241,14 @@ private fun TopBar(engine: KidEngine, trays: Boolean, onTrays: () -> Unit, modif
             TraysButton(trays, onTrays)
         }
     }
-    if (trays && sizeBelow && engine.settings.shows(DrawingControl.SIZE)) sizePanel(Modifier.width(SLIDER_MOST)) // M6: the size on its own row; P5
+    // M15: the Flip book button beside the size on its own row; P5: each as the settings say
+    val flipBelow = engine.settings.shows(DrawingControl.FLIP_BOOK) // P5
+    if (trays && sizeBelow && (engine.settings.shows(DrawingControl.SIZE) || flipBelow)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (engine.settings.shows(DrawingControl.SIZE)) sizePanel(Modifier.width(SLIDER_MOST)) // M6: the size on its own row; P5
+            if (flipBelow) KidFlipBookButton(engine) // M15; P5
+        }
+    }
     } // M6
 }
 

@@ -101,6 +101,13 @@ impl Flood {
         self.seed
     }
 
+    /// How much a fill at `threshold` takes pixel `i` where it gets there (0..255): 0 past its
+    /// reach, whether joined to the seed or not.
+    pub fn weigh(&self, threshold: f32) -> impl Fn(usize) -> u8 + '_ {
+        let weights = weights(threshold);
+        move |i| self.distance.get(i).and_then(|&d| weights.get(usize::from(d))).copied().unwrap_or(0)
+    }
+
     /// How much each pixel takes the fill at `threshold` (0..1): the pixels joined to the seed
     /// through pixels within reach, fully where the distance is within the threshold, fading out
     /// over [`FADE`] past it.

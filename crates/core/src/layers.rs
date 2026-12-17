@@ -1325,6 +1325,28 @@ impl CanvasSession {
         Some(ThumbnailImage { width: t.width, height: t.height, rgba: t.rgba })
     }
 
+    /// The whole picture at the canvas's own size without its private layers (premultiplied RGBA8):
+    /// [`Self::time_lapse_frame`] never made smaller, however large the canvas (a thumbnail stops
+    /// at 2048 pixels a side). What the kid edition saves to Photos with its Sketch layer left out
+    /// (bug B33): nothing on screen changes, no undo step is made and the artwork stays as it is.
+    /// None as for a time-lapse frame.
+    pub fn picture_without_private_layers(&self) -> Option<ThumbnailImage> {
+        if !self.shared.await_frames_laid() {
+            return None;
+        }
+        let pending = {
+            let mut guard = self.shared.lock();
+            let st = &mut *guard;
+            let (Some(canvas), Some(gpu)) = (st.canvas.as_mut(), st.gpu.as_ref().filter(|g| !g.is_lost())) else {
+                return None;
+            };
+            let private = st.doc.private_layers();
+            canvas.start_composite_full_without(gpu, &mut st.doc, &private)
+        };
+        let t = pending.pixels().ok()?;
+        Some(ThumbnailImage { width: t.width, height: t.height, rgba: t.rgba })
+    }
+
     /// Records the canvas as `lapse`'s next frame (unless it is the same as the last), read back
     /// at the size frames are kept (not the video's): the picture stays in the core, never
     /// crossing to the app and back. It is taken from the composite in a frame that has laid the

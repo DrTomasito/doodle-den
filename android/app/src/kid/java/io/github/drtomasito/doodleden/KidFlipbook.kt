@@ -93,6 +93,7 @@ internal fun KidFlipStrip(flip: KidFlipEngine) {
         playing = flip.playingFrame,
         holds = flip.holds,
         aspect = flip.aspect,
+        preparing = flip.smooth.preparing, // P4: Play looks pressed while "Getting ready…" shows
     )
     Column {
         FlipStrip(
@@ -188,13 +189,18 @@ internal fun KidFlipSheets(engine: KidEngine) {
 
 // ---- the strip ----
 
-/** What the strip shows: [frames] frames, the [current] one drawn on, the one [playing], each one's hold, the canvas's shape. */
+/**
+ * What the strip shows: [frames] frames, the [current] one drawn on, the one [playing], each one's
+ * hold, the canvas's shape, and whether playing is [preparing] (Smooth's pictures being read: Play
+ * already looks pressed, and a tap stops it).
+ */
 internal data class FlipStripState(
     val frames: Int,
     val current: Int?,
     val playing: Int?,
     val holds: List<Int>,
     val aspect: Float,
+    val preparing: Boolean = false,
 )
 
 /**
@@ -227,7 +233,7 @@ internal fun FlipStrip(
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         KidPanel(Modifier.widthIn(max = 1400.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val playing = state.playing != null
+                val playing = state.playing != null || state.preparing // P4
                 FlipButton(if (playing) "Pause" else "Play", if (playing) PauseIcon else PlayIcon, selected = playing, onClick = onPlay)
                 LazyRow(
                     Modifier.weight(1f, fill = false).height(CardHeight + 12.dp),

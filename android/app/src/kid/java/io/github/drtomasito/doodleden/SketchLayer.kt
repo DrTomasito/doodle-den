@@ -49,10 +49,10 @@ internal val SketchBlue = Color(0xFF000000 or ColoringRules.SKETCH_BLUE.toLong()
 
 /**
  * The picture Save to Photos (and the copy made on leaving) writes when the Sketch shows: the
- * whole picture without it. The engine's time-lapse frame is the picture without its private
- * layers (the Sketch is one), made on the GPU under the canvas's lock, so the screen never shows it
- * hidden and nothing goes in the undo history. At most 2048 pixels on its longer side (the engine's
- * limit for such a picture), in the canvas's colours.
+ * whole picture without it. The engine's picture without its private layers (the Sketch is one),
+ * made on the GPU under the canvas's lock, so the screen never shows it hidden and nothing goes in
+ * the undo history; at the canvas's full size (P4, bug B33: it was a time-lapse frame, which stops
+ * at 2048 pixels a side), in the canvas's colours.
  */
 internal object SketchPhoto {
     private const val TAG = "kid-sketch"
@@ -61,14 +61,12 @@ internal object SketchPhoto {
 
     /** The picture of [s] without the Sketch written to [file] as a PNG: whether it was. Off the main thread. */
     fun write(s: CanvasSession, file: File): Boolean = try {
-        val info = s.info()
-        val side = if (info.width > info.height) info.width else info.height
-        var frame = s.timeLapseFrame(side)
+        var frame = s.pictureWithoutPrivateLayers()
         // (none while the frames still lay a stroke's end: a moment later)
         var tries = 1
         while (frame == null && tries < TRIES) {
             Thread.sleep(WAIT_MS)
-            frame = s.timeLapseFrame(side)
+            frame = s.pictureWithoutPrivateLayers()
             tries++
         }
         if (frame == null) {

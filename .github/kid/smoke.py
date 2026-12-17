@@ -345,6 +345,15 @@ def walk() -> None:
         shot("drawing-new")
         drawn_stroke(cx - 300, cy - 100, cx + 300, cy + 120, "New drawing")
         shot("drawing-stroke")
+        # M15: the Flip book button makes this drawing a flip book (its strip of pages shows), and
+        # takes it back while it has one page
+        if tap("Flip book"):
+            if wait_for("Add Frame", 15) is None:
+                warnings.append("M15: the Flip book button didn't open the flip book's strip")
+            else:
+                shot("drawing-flipbook")
+                if tap("Flip book") and not wait_gone("Add Frame", 15):
+                    warnings.append("M15: the Flip book button didn't make the flip book a drawing again")
         go_home()
         shot("home-after-drawing")
     end_step()

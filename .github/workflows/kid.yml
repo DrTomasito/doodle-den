@@ -203,6 +203,27 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Pictures the puppet tests draw of poses and moves (android/app/build/kid-sheets/), for
+      # looking at: kept whether the tests passed or not, locked as the other artifacts are.
+      - name: Lock the puppet tests' pictures
+        if: ${{ always() && github.ref_type != 'tag' }}
+        env:
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+        run: |
+          mkdir -p locked
+          if [ -d android/app/build/kid-sheets ] && [ -n "$ARTIFACT_KEY" ]; then
+            tar -cf - -C android/app/build kid-sheets | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:ARTIFACT_KEY -out locked/kid-sheets.tar.enc
+          fi
+
+      - name: Keep the puppet tests' pictures
+        if: ${{ always() && github.ref_type != 'tag' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kid-sheets
+          path: locked/kid-sheets.tar.enc
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Publish the release
         if: ${{ github.ref_type == 'tag' }}
         env:

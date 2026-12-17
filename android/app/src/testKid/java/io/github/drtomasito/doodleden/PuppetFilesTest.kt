@@ -21,7 +21,7 @@ class PuppetFilesTest {
         frames = listOf(
             MoveFrame(standing.with("arm_left_upper", -10f).with("arm_left_lower", -80.25f), FrameSpeed.SLOW),
             MoveFrame(standing.with("arm_left_upper", -10f).with("arm_left_lower", -45.125f).copy(face = CharacterPart.FACE_SURPRISED), FrameSpeed.FAST),
-            MoveFrame(standing.copy(placement = PuppetPlace(0.1f, -0.3333f, 1.25f, -12.5f, true)), millis = 275),
+            MoveFrame(standing.copy(placement = PuppetPlace(0.1f, -0.3333f, 1.25f, -12.5f, true, stretch = 0.8f)), millis = 275),
         ),
         end = SmoothEnd.PING_PONG,
         smooth = Smooth.LOT,

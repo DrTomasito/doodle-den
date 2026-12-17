@@ -34,6 +34,7 @@ class PuppetPlayTest {
         assertEquals(0.5f, mid.placement.x, 1e-6f)
         assertEquals(-1f, mid.placement.y, 1e-6f)
         assertEquals(1.5f, mid.placement.size, 1e-6f)
+        assertEquals(0.75f, PuppetPlay.blend(Pose(), Pose(placement = PuppetPlace(stretch = 0.5f)), 0.5f).placement.stretch, 1e-6f)
         assertEquals(true, mid.placement.flipped)
         assertEquals(CharacterPart.FACE_SAD, mid.face)
         assertEquals(null, PuppetPlay.blend(p, q, 0.4f).face)
